@@ -119,15 +119,16 @@ npm run tauri -- android build --apk --target aarch64
 
 ## 发布 Windows 与 Android 更新
 
+源码、开发、CI 构建和正式发布统一在主仓库 [hepeitui/campus-plan-helper-releases](https://github.com/hepeitui/campus-plan-helper-releases) 进行。
+
 Windows 采用 [Tauri 官方签名更新器](https://v2.tauri.app/plugin/updater/)及 [Tauri GitHub Action](https://github.com/tauri-apps/tauri-action)，读取 `latest.json`；Android 读取 `android-latest.json`，按实际版本代码、最低系统版本和设备 ABI 选择签名 APK。只接受新版，不拉取源码或在设备上编译。客户端更新地址统一配置在 `src-tauri/tauri.conf.json`：`plugins.updater` 保存 Windows 端点及两端共用的更新公钥，`plugins.appUpdates` 保存发布页、Android 清单地址及下载主机白名单。更换为自己的 HTTPS 托管源时同时调整这些配置，并保留既有签名身份；不要在客户端加入私有仓库令牌。
 
 首次发布前，在仓库 **Settings → Secrets and variables → Actions → New repository secret** 配置：
 
 - `TAURI_SIGNING_PRIVATE_KEY`：与 `src-tauri/tauri.conf.json` 中公钥对应的私钥内容；不要填写本机路径，不要提交或公开私钥。
 - `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`：私钥口令；无口令的密钥留空即可。
-- `RELEASE_REPOSITORY_TOKEN`：仅保存在私有构建仓库的发行凭据，需有公开发行仓库的 Release 写入权限；同时将 Actions variable `RELEASE_REPOSITORY` 设置为完整的 `owner/repo`。两者缺失会停止发布，不会回退到私有源码仓库。客户端更新配置必须指向同一发行仓库。
 
-Android 发布另需 `ANDROID_KEYSTORE_BASE64`（正式 keystore 文件的 Base64 内容）、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS` 与 `ANDROID_KEY_PASSWORD` 四项 repository secrets；正式 APK 还使用上述 Tauri 更新私钥生成独立更新签名，工作流仅在构建期间恢复 keystore，并在结束时清理。源码仓库可保持私有，安装包与更新清单存放在独立公开发行仓库；按照 AGPL 许可同时附上对应版本的干净源码快照，不包含 Git 历史、本机记录或签名材料。客户端不携带个人 GitHub 令牌；私有或不可访问的更新源会报告检查失败，而不是“已是最新版本”。GitHub 在用户网络不可达时仍需替代托管，不应嵌入未知代理。
+Android 发布另需 `ANDROID_KEYSTORE_BASE64`（正式 keystore 文件的 Base64 内容）、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS` 与 `ANDROID_KEY_PASSWORD` 四项 repository secrets；正式 APK 还使用上述 Tauri 更新私钥生成独立更新签名，工作流仅在构建期间恢复 keystore，并在结束时清理。工作流使用仓库自带的 `GITHUB_TOKEN` 和 `contents: write` 权限创建发布草稿，无需额外发行令牌或仓库变量；客户端更新地址必须与当前仓库一致。按照 AGPL 许可，发布同时附上对应版本的源码快照，不包含 Git 历史、本机记录或签名材料。客户端不携带 GitHub 令牌；网络不可达时会报告检查失败，而不是“已是最新版本”。
 
 本机构建 NSIS 更新包也需设置 `TAURI_SIGNING_PRIVATE_KEY` 环境变量（可为私钥绝对路径或内容），有口令时同时设置 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`；`.env` 文件不会自动提供这两个构建变量。缺少私钥时不要关闭签名校验来绕过失败。
 
@@ -142,7 +143,7 @@ Android 发布另需 `ANDROID_KEYSTORE_BASE64`（正式 keystore 文件的 Base6
 
 工作流发布 Windows x64 NSIS 与 Android arm64 Release APK，不发布 Debug 包。Android 使用固定正式签名身份；安装设备必须满足最低系统版本和 ABI，并验证同签名覆盖安装。
 
-`0.1.1` 及更早版本若仍指向旧私有更新地址，需要先从公开发行页手动下载并同签名覆盖安装 `0.1.2`；不要卸载或清除数据。此后安装版本会使用新的公开更新源。公开发行仓库的自动生成 “Source code” 附件只包含发行仓库内容，完整对应源码以 `campus-plan-helper_<版本>_source.tar.gz` 附件为准。
+尚无完整更新入口的旧版本，请先从[正式发布页](https://github.com/hepeitui/campus-plan-helper-releases/releases/latest)手动下载并同签名覆盖安装一次；不要卸载或清除数据。此后可在应用内检查更新。每个版本的对应源码同时提供为 `campus-plan-helper_<版本>_source.tar.gz` 附件。
 
 ## 技术与目录
 
