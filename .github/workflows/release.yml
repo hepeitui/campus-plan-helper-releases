@@ -131,7 +131,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.release_tag || github.ref }}
+          ref: ${{ github.sha }}
+      - name: Preserve publisher tooling from workflow revision
+        run: cp scripts/generate-android-update.py "$RUNNER_TEMP/generate-android-update.py"
+      - uses: actions/checkout@v4
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          ref: ${{ inputs.release_tag }}
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
@@ -203,7 +209,7 @@ jobs:
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "$apk"
           npx tauri signer sign --app-version "$version" "$apk"
           gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" > "$stage/release.json"
-          python scripts/generate-android-update.py \
+          python "$RUNNER_TEMP/generate-android-update.py" \
             --apk "$apk" \
             --aapt "$ANDROID_HOME/build-tools/36.0.0/aapt" \
             --release-json "$stage/release.json" \

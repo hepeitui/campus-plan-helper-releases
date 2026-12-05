@@ -68,15 +68,16 @@ def signature_text(path, public_key):
     return signature
 
 
-def release_download_url(release, tag, filename, allowed_hosts):
+def release_download_url(release, tag, filename, release_page, allowed_hosts):
     if release.get("tag_name") != tag or release.get("draft") is not True or release.get("prerelease"):
         raise ValueError("Only the matching stable draft release can receive update metadata.")
-    url = urlsplit(release.get("html_url", ""))
-    suffix = "/releases/tag/" + quote(tag, safe="")
+    # Draft html_url uses an untagged display slug, not the future download tag.
+    url = urlsplit(release_page)
+    suffix = "/releases/latest"
     if (url.scheme != "https" or url.hostname not in allowed_hosts or url.username or url.password
             or url.query or url.fragment or url.port not in (None, 443)
             or not url.path.endswith(suffix)):
-        raise ValueError("Release URL must use an allowed HTTPS host and match the release tag.")
+        raise ValueError("Configured release page must use an allowed HTTPS host and end in /releases/latest.")
     path = url.path[:-len(suffix)] + "/releases/download/" + quote(tag, safe="") + "/" + quote(filename, safe="")
     return urlunsplit((url.scheme, url.netloc, path, "", ""))
 
@@ -93,7 +94,8 @@ def generate(apk, signature, config, release, tag, metadata):
     if not 0 < size <= MAX_APK_SIZE or apk.suffix != ".apk":
         raise ValueError("Update APK must be nonempty, at most 256 MiB, and use the .apk extension.")
     plugins = config["plugins"]
-    url = release_download_url(release, tag, apk.name, plugins["appUpdates"]["allowedDownloadHosts"])
+    url = release_download_url(release, tag, apk.name, plugins["appUpdates"]["releasePageUrl"],
+                               plugins["appUpdates"]["allowedDownloadHosts"])
     sig = signature_text(signature, plugins["updater"]["pubkey"])
     digest = hashlib.sha256()
     with apk.open("rb") as source:

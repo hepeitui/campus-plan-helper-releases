@@ -36,7 +36,9 @@ class AndroidUpdateManifestTests(unittest.TestCase):
         self.sig = Path(str(self.apk) + ".sig")
         self.sig.write_text(signature() + "\n", encoding="ascii")
         self.config = {"version": "0.1.2", "identifier": "org.personal.campusplanner", "plugins": {
-            "updater": {"pubkey": public_key()}, "appUpdates": {"allowedDownloadHosts": ["github.com"]}}}
+            "updater": {"pubkey": public_key()}, "appUpdates": {
+                "releasePageUrl": "https://github.com/example/app/releases/latest",
+                "allowedDownloadHosts": ["github.com"]}}}
         self.release = {"tag_name": "v0.1.2", "draft": True, "prerelease": False,
                         "html_url": "https://github.com/example/app/releases/tag/v0.1.2",
                         "body": "学习通同步更新及github拉取更新"}
@@ -75,16 +77,26 @@ class AndroidUpdateManifestTests(unittest.TestCase):
                     u.generate(self.apk, self.sig, self.config, self.release, "v0.1.2", u.apk_metadata(badging))
 
     def test_only_matching_stable_draft_and_allowed_https_download_urls_are_accepted(self):
-        for override in ({"draft": False}, {"prerelease": True}, {"tag_name": "v0.1.1"},
-                         {"html_url": "http://github.com/example/app/releases/tag/v0.1.2"},
-                         {"html_url": "https://github.com.evil.test/example/app/releases/tag/v0.1.2"},
-                         {"html_url": "https://token@github.com/example/app/releases/tag/v0.1.2"},
-                         {"html_url": self.release["html_url"] + "?token=secret"},
-                         {"html_url": self.release["html_url"].replace("v0.1.2", "v0.1.1")}):
+        for override in ({"draft": False}, {"prerelease": True}, {"tag_name": "v0.1.1"}):
             with self.subTest(override=override):
                 release = self.release | override
                 with self.assertRaises(ValueError):
                     u.generate(self.apk, self.sig, self.config, release, "v0.1.2", u.apk_metadata(self.badging))
+        for page in ("http://github.com/example/app/releases/latest",
+                     "https://github.com.evil.test/example/app/releases/latest",
+                     "https://token@github.com/example/app/releases/latest",
+                     "https://github.com/example/app/releases/latest?token=secret",
+                     "https://github.com/example/app/releases/tag/v0.1.2"):
+            with self.subTest(page=page), patch.dict(self.config["plugins"]["appUpdates"], releasePageUrl=page):
+                with self.assertRaises(ValueError):
+                    self.generate()
+
+    def test_draft_display_link_never_determines_the_published_download_url(self):
+        self.release["html_url"] = "https://github.com/example/app/releases/tag/untagged-44c812eb78a2c8e6105f"
+        url = json.loads(self.generate())["platforms"]["android-aarch64"]["url"]
+        self.assertEqual(url, "https://github.com/example/app/releases/download/v0.1.2/Campus%20Planner_0.1.2_arm64-release.apk")
+        self.release["html_url"] = "https://untrusted.test/irrelevant-display-link"
+        self.assertEqual(json.loads(self.generate())["platforms"]["android-aarch64"]["url"], url)
 
     def test_empty_oversized_apk_and_oversized_notes_are_rejected(self):
         with patch.object(u, "MAX_APK_SIZE", 4):
