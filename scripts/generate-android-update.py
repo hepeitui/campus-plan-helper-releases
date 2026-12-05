@@ -1,0 +1,137 @@
+"""Build Android update metadata from an actual release APK and its Tauri signature."""
+
+import argparse
+import base64
+import hashlib
+import json
+from pathlib import Path
+import re
+import subprocess
+from urllib.parse import quote, urlsplit, urlunsplit
+
+
+ABI_KEYS = {
+    "arm64-v8a": "android-aarch64",
+    "armeabi-v7a": "android-armv7",
+    "x86": "android-i686",
+    "x86_64": "android-x86_64",
+}
+MAX_APK_SIZE = 256 * 1024 * 1024
+
+
+def apk_metadata(badging):
+    package = re.search(r"^package: (.+)$", badging, re.MULTILINE)
+    sdk = re.search(r"^sdkVersion:'(\d+)'$", badging, re.MULTILINE)
+    native = re.search(r"^native-code: (.+)$", badging, re.MULTILINE)
+    if not package or not sdk or not native:
+        raise ValueError("APK metadata must include package, minimum SDK and native ABIs.")
+    fields = dict(re.findall(r"(\w+)='([^']*)'", package[1]))
+    try:
+        code = int(fields["versionCode"])
+        version = fields["versionName"]
+        name = fields["name"]
+    except (KeyError, ValueError) as error:
+        raise ValueError("APK package/version metadata is invalid.") from error
+    abis = re.findall(r"'([^']+)'", native[1])
+    if code <= 0 or not abis or any(abi not in ABI_KEYS for abi in abis):
+        raise ValueError("APK has an invalid version code or unsupported native ABI.")
+    if "application-debuggable" in badging.splitlines():
+        raise ValueError("Debug APKs must not be published as updates.")
+    return {"package": name, "version": version, "versionCode": code,
+            "minSdk": int(sdk[1]), "abis": list(dict.fromkeys(abis))}
+
+
+def signature_text(path, public_key):
+    # Tauri .sig files already contain base64 text; do not base64-encode them again.
+    if path.stat().st_size > 16 * 1024:
+        raise ValueError("Updater signature is too large.")
+    signature = path.read_text(encoding="ascii").strip()
+    try:
+        key_lines = base64.b64decode(public_key, validate=True).decode("utf-8").splitlines()
+        lines = base64.b64decode(signature, validate=True).decode("utf-8").splitlines()
+        key = base64.b64decode(key_lines[1], validate=True)
+        signed = base64.b64decode(lines[1], validate=True)
+        global_signature = base64.b64decode(lines[3], validate=True)
+        valid = (len(key_lines) == 2 and key_lines[0].startswith("untrusted comment:")
+                 and len(key) == 42 and key[:2] == b"Ed"
+                 and len(lines) == 4 and lines[0].startswith("untrusted comment:")
+                 and lines[2].startswith("trusted comment:")
+                 and len(signed) == 74 and signed[:2] == b"ED"
+                 and len(global_signature) == 64)
+    except (ValueError, IndexError, UnicodeError, TypeError) as error:
+        raise ValueError("Updater public key or Tauri signature encoding is invalid.") from error
+    if not valid:
+        raise ValueError("A prehashed Tauri minisign signature is required.")
+    if key[2:10] != signed[2:10]:
+        raise ValueError("APK updater signing identity does not match the embedded public key.")
+    # The official signer generated this signature. Clients cryptographically verify all APK bytes.
+    return signature
+
+
+def release_download_url(release, tag, filename, allowed_hosts):
+    if release.get("tag_name") != tag or release.get("draft") is not True or release.get("prerelease"):
+        raise ValueError("Only the matching stable draft release can receive update metadata.")
+    url = urlsplit(release.get("html_url", ""))
+    suffix = "/releases/tag/" + quote(tag, safe="")
+    if (url.scheme != "https" or url.hostname not in allowed_hosts or url.username or url.password
+            or url.query or url.fragment or url.port not in (None, 443)
+            or not url.path.endswith(suffix)):
+        raise ValueError("Release URL must use an allowed HTTPS host and match the release tag.")
+    path = url.path[:-len(suffix)] + "/releases/download/" + quote(tag, safe="") + "/" + quote(filename, safe="")
+    return urlunsplit((url.scheme, url.netloc, path, "", ""))
+
+
+def generate(apk, signature, config, release, tag, metadata):
+    version = config["version"]
+    if not re.fullmatch(r"\d+\.\d+\.\d+", version) or tag != "v" + version:
+        raise ValueError("Release tag must match the configured stable version.")
+    if metadata["package"] != config["identifier"] or metadata["version"] != version:
+        raise ValueError("APK package/version does not match the application configuration.")
+    if metadata["minSdk"] < 24:
+        raise ValueError("Unexpected Android minimum SDK.")
+    size = apk.stat().st_size
+    if not 0 < size <= MAX_APK_SIZE or apk.suffix != ".apk":
+        raise ValueError("Update APK must be nonempty, at most 256 MiB, and use the .apk extension.")
+    plugins = config["plugins"]
+    url = release_download_url(release, tag, apk.name, plugins["appUpdates"]["allowedDownloadHosts"])
+    sig = signature_text(signature, plugins["updater"]["pubkey"])
+    digest = hashlib.sha256()
+    with apk.open("rb") as source:
+        for chunk in iter(lambda: source.read(128 * 1024), b""):
+            digest.update(chunk)
+    artifact = {"url": url, "signature": sig, "sha256": digest.hexdigest(),
+                "size": size, "minSdk": metadata["minSdk"]}
+    notes = release.get("body") or ""
+    if not isinstance(notes, str):
+        raise ValueError("Release notes must be text.")
+    manifest = {"schemaVersion": 1, "version": version, "versionCode": metadata["versionCode"],
+                "notes": notes, "platforms": {ABI_KEYS[abi]: artifact for abi in metadata["abis"]}}
+    encoded = json.dumps(manifest, ensure_ascii=False, indent=2) + "\n"
+    if len(encoded.encode("utf-8")) > 64 * 1024:
+        raise ValueError("Android update manifest exceeds the client metadata limit.")
+    return encoded
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--apk", type=Path, required=True)
+    parser.add_argument("--signature", type=Path)
+    parser.add_argument("--aapt", type=Path, required=True)
+    parser.add_argument("--config", type=Path, default=Path("src-tauri/tauri.conf.json"))
+    parser.add_argument("--release-json", type=Path, required=True)
+    parser.add_argument("--tag", required=True)
+    parser.add_argument("--output", type=Path, required=True)
+    args = parser.parse_args()
+    badging = subprocess.run([str(args.aapt), "dump", "badging", str(args.apk)],
+                             check=True, capture_output=True, text=True, encoding="utf-8").stdout
+    result = generate(args.apk, args.signature or Path(str(args.apk) + ".sig"),
+                      json.loads(args.config.read_text(encoding="utf-8")),
+                      json.loads(args.release_json.read_text(encoding="utf-8")),
+                      args.tag, apk_metadata(badging))
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    args.output.write_text(result, encoding="utf-8")
+    print(f"Generated {args.output.name} from release APK metadata.")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,11 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "school-import",
+  "description": "NCST remote page only; no application IPC or privileged permissions.",
+  "windows": ["school-import-ncst"],
+  "local": false,
+  "remote": {
+    "urls": ["https://xjw1.ncst.edu.cn/**"]
+  },
+  "permissions": []
+}

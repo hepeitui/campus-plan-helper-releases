@@ -1,0 +1,33 @@
+// @vitest-environment jsdom
+import { afterEach, expect, it, vi } from 'vitest'
+import { cancelXxtLogin, connectXxtSync, xxtNativeAvailable, xxtSyncStatus } from './xxt-native'
+const native = vi.hoisted(() => ({ available: true, invoke: vi.fn() }))
+vi.mock('@tauri-apps/api/core', () => ({ isTauri: () => native.available, invoke: native.invoke }))
+afterEach(() => { vi.unstubAllGlobals(); native.available = true })
+it('supports Android inside native IPC', () => {
+  vi.stubGlobal('navigator', { userAgent: 'Mozilla/5.0 (Linux; Android 14)' })
+  expect(xxtNativeAvailable()).toBe(true)
+})
+it('detects native IPC independently of user agent', () => {
+  vi.stubGlobal('navigator', { userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' })
+  expect(xxtNativeAvailable()).toBe(true)
+  native.available = false
+  expect(xxtNativeAvailable()).toBe(false)
+  native.available = true
+  vi.stubGlobal('navigator', undefined)
+  expect(xxtNativeAvailable()).toBe(true)
+})
+it('returns disconnected status without invoking absent native APIs', async () => {
+  native.available = false
+  native.invoke.mockClear()
+  expect(await xxtSyncStatus()).toMatchObject({ connected: false, enabled: false, lastSuccess: null })
+  await expect(connectXxtSync('test-account', 'test-secret', false)).rejects.toThrow('需要原生应用')
+  expect(native.invoke).not.toHaveBeenCalled()
+})
+it('passes local login consent and cancels the pending native request', async () => {
+  native.invoke.mockClear()
+  await connectXxtSync('test-account', 'test-secret', true)
+  expect(native.invoke).toHaveBeenCalledWith('connect_xxt_sync', { account: 'test-account', password: 'test-secret', remember: true })
+  await cancelXxtLogin()
+  expect(native.invoke).toHaveBeenLastCalledWith('cancel_xxt_login', undefined)
+})

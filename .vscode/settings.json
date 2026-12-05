@@ -1,0 +1,17 @@
+{
+  "rust-analyzer.linkedProjects": ["src-tauri/Cargo.toml"],
+  "rust-analyzer.server.extraEnv": {
+    "RUSTUP_HOME": "C:\\Dev\\Rust",
+    "CARGO_HOME": "C:\\Dev\\Cargo"
+  },
+  "rust-analyzer.cargo.extraEnv": {
+    "RUSTUP_HOME": "C:\\Dev\\Rust",
+    "CARGO_HOME": "C:\\Dev\\Cargo"
+  },
+  "rust-analyzer.check.command": "check",
+  "terminal.integrated.env.windows": {
+    "RUSTUP_HOME": "C:\\Dev\\Rust",
+    "CARGO_HOME": "C:\\Dev\\Cargo",
+    "PATH": "C:\\Dev\\Cargo\\bin;${env:PATH}"
+  }
+}

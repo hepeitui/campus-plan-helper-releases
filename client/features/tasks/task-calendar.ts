@@ -1,0 +1,49 @@
+import type { EventInput } from '@fullcalendar/core'
+import { DateTime } from 'luxon'
+import { activeDueEstimate, dueEstimateDetails, type Task } from '../../shared/domain/workspace'
+import { TaskItem } from '../../shared/domain/planning'
+import { expandTaskOccurrences } from './task-recurrence'
+import { taskColor } from './task-color'
+
+export type TaskCalendarEvent = EventInput & {
+  id: string
+  extendedProps: {
+    entityId: string
+    entityKind: 'task'
+    occurrenceKey?: string
+    boundary: 'start' | 'due' | 'date'
+    status: Task['status']
+    estimated?: boolean
+    metadata?: string
+    actualTime?: string
+  }
+}
+
+/** Project already-resolved workspace tasks; undated tasks remain in taskTimeline's unscheduled list. */
+export function taskCalendarEvents(tasks: Task[], options: { range?: { start: string; end: string }; boundariesOnly?: boolean } = {}): TaskCalendarEvent[] {
+  const events: TaskCalendarEvent[] = []
+  const occurrences = options.range ? expandTaskOccurrences(tasks, options.range, options.boundariesOnly) : tasks.filter(task => !task.recurrence).map(task => ({ ...task, entityId: task.id, occurrenceKey: undefined }))
+  for (const task of occurrences) {
+    const boundaries = new TaskItem(task).calendarBoundaries(options.boundariesOnly)
+    const color = taskColor(task.entityId)
+    for (const { boundary, time } of boundaries) {
+      if (options.boundariesOnly && options.range) {
+        const point = DateTime.fromISO(time, { zone: 'Asia/Shanghai' })
+        if (point < DateTime.fromISO(options.range.start, { zone: 'Asia/Shanghai' }) || point >= DateTime.fromISO(options.range.end, { zone: 'Asia/Shanghai' })) continue
+      }
+      const actualTime = boundary === 'date' ? undefined : `${boundary === 'due' ? '截止' : '开始'} ${DateTime.fromISO(time).setZone('Asia/Shanghai').toFormat('HH:mm')}`
+      const estimated = boundary !== 'start' && activeDueEstimate(task)
+      events.push({
+        id: `task/${task.id}${options.boundariesOnly ? `/${boundary}` : ''}`,
+        title: `${estimated ? '预计 · ' : ''}${task.title}`,
+        start: time,
+        allDay: boundary === 'date',
+        classNames: ['task-calendar', `task-calendar-${task.status}`, ...(boundary === 'date' ? [] : ['calendar-point'])],
+        color,
+        backgroundColor: `color-mix(in srgb, ${color} 12%, white)`,
+        extendedProps: { entityId: task.entityId, ...(task.occurrenceKey ? { occurrenceKey: task.occurrenceKey } : {}), entityKind: 'task', boundary, status: task.status, ...(actualTime ? { actualTime } : {}), ...(estimated ? { estimated: true, metadata: dueEstimateDetails(task) } : {}) },
+      })
+    }
+  }
+  return events
+}

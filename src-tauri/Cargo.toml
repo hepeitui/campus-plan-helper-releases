@@ -1,0 +1,72 @@
+[package]
+name = "campus-planner"
+version = "0.1.2"
+edition = "2021"
+rust-version = "1.90"
+license = "AGPL-3.0-or-later"
+
+[lib]
+name = "campus_planner_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[[bin]]
+name = "campus-planner"
+path = "src/main.rs"
+required-features = ["desktop"]
+
+[features]
+default = ["desktop"]
+desktop = ["dep:tauri", "dep:tauri-build", "dep:tauri-plugin-single-instance", "dep:tauri-plugin-local-platform", "dep:tauri-plugin-dialog", "dep:tauri-plugin-opener", "dep:tauri-plugin-notification", "dep:tauri-plugin-autostart", "dep:tauri-plugin-updater", "dep:winreg", "dep:webview2-com", "dep:windows-core"]
+
+[build-dependencies]
+tauri-build = { version = "2", optional = true, features = [] }
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "sqlite"] }
+uuid = { version = "1", features = ["v4", "v5", "serde"] }
+sha2 = "0.10"
+thiserror = "2"
+tokio = { version = "1", features = ["sync", "rt-multi-thread", "macros", "time", "net", "io-util", "fs"] }
+chrono = { version = "0.4", features = ["serde"] }
+url = "2"
+aes-gcm = "0.10"
+aes = { version = "=0.8.4", features = ["zeroize"] }
+cbc = { version = "=0.1.2", features = ["alloc", "zeroize"] }
+argon2 = "0.5"
+base64 = "0.22"
+rand_core = { version = "0.6", features = ["getrandom"] }
+zeroize = "1"
+minisign-verify = "0.3"
+tauri = { version = "2", optional = true, features = [] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream", "cookies", "system-proxy"] }
+regex = "1"
+html-escape = "0.2"
+scraper = "0.24"
+percent-encoding = "2"
+httpdate = "1"
+tauri-plugin-dialog = { version = "2", optional = true }
+tauri-plugin-opener = { version = "2", optional = true }
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
+tauri-plugin-single-instance = { version = "2", optional = true }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_Security_Cryptography", "Win32_Foundation", "Win32_Storage_FileSystem"] }
+webview2-com = { version = "=0.39.1", optional = true }
+windows-core = { version = "=0.62.2", optional = true }
+tauri = { version = "2", optional = true, features = ["tray-icon"] }
+tauri-plugin-notification = { version = "2", optional = true }
+tauri-plugin-autostart = { version = "2", optional = true }
+tauri-plugin-updater = { version = "2", optional = true }
+winreg = { version = "0.55", optional = true }
+
+[dev-dependencies]
+tempfile = "3"
+rcgen = "0.13"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+tauri-plugin-local-platform = { path = "../plugins/local-platform", optional = true }
+jni = "0.21.1"

@@ -1,0 +1,59 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Campus Planner",
+  "version": "0.1.2",
+  "identifier": "org.personal.campusplanner",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://127.0.0.1:1420",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "本地学习计划",
+        "width": 1000,
+        "height": 720,
+        "minWidth": 360,
+        "minHeight": 480
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src ipc: http://ipc.localhost; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'",
+      "capabilities": [
+        "main",
+        "app-updates"
+      ]
+    }
+  },
+  "bundle": {
+    "active": true,
+    "createUpdaterArtifacts": true,
+    "targets": [
+      "nsis"
+    ],
+    "category": "Productivity",
+    "shortDescription": "Offline personal study planner",
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser"
+      }
+    }
+  },
+  "plugins": {
+    "appUpdates": {
+      "releasePageUrl": "https://github.com/hepeitui/campus-plan-helper-releases/releases/latest",
+      "androidManifestUrl": "https://github.com/hepeitui/campus-plan-helper-releases/releases/latest/download/android-latest.json",
+      "allowedDownloadHosts": ["github.com", "api.github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"]
+    },
+    "updater": {
+      "endpoints": ["https://github.com/hepeitui/campus-plan-helper-releases/releases/latest/download/latest.json"],
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDUzMkREQUZDQTEzMDZEOUUKUldTZWJUQ2gvTm90VTQvTE1YTGRTazUrc3RPeGJQdnhOeVhKVTFydk00b1dnV2s4cXp1NnZadCsK",
+      "windows": {
+        "installMode": "passive"
+      }
+    }
+  }
+}

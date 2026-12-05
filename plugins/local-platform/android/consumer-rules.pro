@@ -1,0 +1,16 @@
+-keep class org.personal.campusplanner.LocalPlatformPlugin { *; }
+-keep class org.personal.campusplanner.WorkspaceIdentityArgs { *; }
+-keep class org.personal.campusplanner.NativeStorage { *; }
+-keep class org.personal.campusplanner.XxtNativeBridge { *; }
+-keep class org.personal.campusplanner.XxtReminderScheduler { *; }
+-keep class org.personal.campusplanner.XxtBackgroundScheduler { *; }
+-keep class org.personal.campusplanner.XxtArgs { *; }
+-keep class org.personal.campusplanner.AppUpdateArgs { *; }
+-keepclasseswithmembernames class * { native <methods>; }
+-keep class org.personal.campusplanner.PlannerWidgetBridge { *; }
+-keep class org.personal.campusplanner.PlannerWidgetScheduler { *; }
+-keep class org.personal.campusplanner.PlannerCoursesWidgetProvider { *; }
+-keep class org.personal.campusplanner.PlannerTasksWidgetProvider { *; }
+-keep class org.personal.campusplanner.PlannerWidgetEventsReceiver { *; }
+-keep class org.personal.campusplanner.PlannerWidgetWorker { *; }
+-keep class org.personal.campusplanner.PlannerWidgetTickWorker { *; }

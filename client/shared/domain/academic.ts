@@ -1,0 +1,103 @@
+export type Semester = {
+  id: string; name: string; timezone: 'Asia/Shanghai'; week1Monday: string; weekCount: number
+  sections: Array<{ section: number; start: string; end: string }>
+  importSourceKey?: string
+}
+export type CoursePattern = {
+  id: string; sourceId: string; semesterId: string; source: 'ncst' | 'file'; externalId: string | null
+  title: string; teacher: string | null; location: string | null; weekday: 1 | 2 | 3 | 4 | 5 | 6 | 7
+  startSection: number; endSection: number; weeks: number[]
+  importDetails?: string
+}
+export type CourseException = { id: string; courseId: string; originalDate: string } & (
+  { kind: 'cancel'; date?: null; start?: null; end?: null } |
+  { kind: 'move' | 'extra'; date: string; start: string; end: string }
+)
+export type CourseOccurrence = { id: string; courseId: string; originalDate: string; date: string; start: string; end: string; title: string; teacher: string | null; location: string | null; importDetails?: string; occurrenceKind: 'normal' | 'move' | 'extra'; exceptionId: string | null }
+const dayMs = 86400000
+export function dateDay(date: string): number {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('日期必须为 YYYY-MM-DD')
+  const value = Date.parse(`${date}T00:00:00Z`)
+  if (!Number.isFinite(value) || new Date(value).toISOString().slice(0, 10) !== date) throw new Error('无效日期')
+  return value / dayMs
+}
+export function addDays(date: string, days: number): string {
+  if (!Number.isInteger(days)) throw new Error('天数必须为整数')
+  return new Date((dateDay(date) + days) * dayMs).toISOString().slice(0, 10)
+}
+export function shanghaiDate(instant: string | number | Date): string {
+  const value = new Date(instant).getTime()
+  if (!Number.isFinite(value)) throw new Error('无效时间')
+  return new Date(value + 8 * 3600000).toISOString().slice(0, 10)
+}
+export function shanghaiTimestamp(date: string, time: string): string {
+  dateDay(date); validateTime(time)
+  return `${date}T${time}:00+08:00`
+}
+function validateTime(time: string): void {
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) throw new Error('时钟必须为 HH:mm')
+}
+export function parseWeeks(input: string, weekCount = 60): number[] {
+  if (!Number.isInteger(weekCount) || weekCount < 1 || weekCount > 60) throw new Error('学期周数须为 1–60')
+  const normalized = input.trim().replace(/[（]/g, '(').replace(/[）]/g, ')').replace(/[，、；;]/g, ',').replace(/[～~—–至]/g, '-').replace(/\s+/g, '')
+  if (!normalized) throw new Error('周次不能为空')
+  const weeks = new Set<number>()
+  for (const part of normalized.split(',')) {
+    const match = /^(\d+)(?:-(\d+))?周?(?:\((单|双)周?\)|(单|双)周?)?$/.exec(part)
+    if (!match) throw new Error(`无效周次：${part}`)
+    const start = Number(match[1]), end = Number(match[2] ?? match[1]), parity = match[3] ?? match[4]
+    if (start < 1 || end > weekCount || end < start) throw new Error(`周次越界：${part}`)
+    for (let week = start; week <= end; week++) if (!parity || week % 2 === (parity === '单' ? 1 : 0)) weeks.add(week)
+  }
+  if (!weeks.size) throw new Error('周次筛选结果为空')
+  return [...weeks].sort((a, b) => a - b)
+}
+export function validateSemester(semester: Semester): void {
+  if (!semester.name.trim() || semester.timezone !== 'Asia/Shanghai' || (dateDay(semester.week1Monday) + 3) % 7 !== 0) throw new Error('学期须提供上海时区的第一周周一')
+  if (!Number.isInteger(semester.weekCount) || semester.weekCount < 1 || semester.weekCount > 60 || !semester.sections.length) throw new Error('学期周数或节次表缺失')
+  const seen = new Set<number>()
+  for (const section of semester.sections) {
+    validateTime(section.start); validateTime(section.end)
+    if (!Number.isInteger(section.section) || section.section < 1 || section.section > 100 || seen.has(section.section) || section.start >= section.end) throw new Error('节次表无效或重复')
+    seen.add(section.section)
+  }
+}
+export function validateCourse(course: CoursePattern, semester: Semester): void {
+  validateSemester(semester)
+  if (course.semesterId !== semester.id || !course.title.trim() || !course.sourceId.trim() || !['ncst', 'file'].includes(course.source)) throw new Error('课程名称、来源或关联学期无效')
+  if (!Number.isInteger(course.weekday) || course.weekday < 1 || course.weekday > 7 || !Number.isInteger(course.startSection) || !Number.isInteger(course.endSection) || course.startSection > course.endSection) throw new Error('星期或节次无效')
+  for (let n = course.startSection; n <= course.endSection; n++) if (!semester.sections.some(section => section.section === n)) throw new Error(`缺少第 ${n} 节时间`)
+  if (!course.weeks.length || course.weeks.some((week, index) => !Number.isInteger(week) || week < 1 || week > semester.weekCount || (index > 0 && week <= course.weeks[index - 1]!))) throw new Error('周次须为学期范围内去重升序整数')
+  const start = semester.sections.find(s => s.section === course.startSection)!.start
+  const end = semester.sections.find(s => s.section === course.endSection)!.end
+  if (start >= end) throw new Error('课程结束时间必须晚于开始时间')
+}
+export function expandCourse(course: CoursePattern, semester: Semester, exceptions: CourseException[] = []): CourseOccurrence[] {
+  validateCourse(course, semester)
+  const start = semester.sections.find(s => s.section === course.startSection)!.start
+  const end = semester.sections.find(s => s.section === course.endSection)!.end
+  const occurrences = new Map<string, CourseOccurrence>()
+  const make = (id: string, originalDate: string, date: string, from: string, to: string, occurrenceKind: CourseOccurrence['occurrenceKind'] = 'normal', exceptionId: string | null = null): CourseOccurrence => ({ id, courseId: course.id, originalDate, date, start: shanghaiTimestamp(date, from), end: shanghaiTimestamp(date, to), title: course.title, teacher: course.teacher, location: course.location, ...(course.importDetails ? { importDetails: course.importDetails } : {}), occurrenceKind, exceptionId })
+  for (const week of course.weeks) {
+    const date = addDays(semester.week1Monday, (week - 1) * 7 + course.weekday - 1)
+    occurrences.set(date, make(`${course.id}:${date}`, date, date, start, end))
+  }
+  const changed = new Set<string>()
+  for (const exception of exceptions.filter(item => item.courseId === course.id)) {
+    dateDay(exception.originalDate)
+    if (exception.kind !== 'extra') {
+      if (!occurrences.has(exception.originalDate) || changed.has(exception.originalDate)) throw new Error('调停课原课次不存在或有多个相互冲突的例外')
+      changed.add(exception.originalDate)
+    }
+    if (exception.kind === 'cancel') {
+      if (exception.date != null || exception.start != null || exception.end != null) throw new Error('停课不能包含新时段')
+      occurrences.delete(exception.originalDate)
+    } else {
+      validateTime(exception.start); validateTime(exception.end); dateDay(exception.date)
+      if (exception.start >= exception.end) throw new Error('调补课时段无效')
+      const occurrence = make(exception.kind === 'extra' ? exception.id : `${course.id}:${exception.originalDate}`, exception.originalDate, exception.date, exception.start, exception.end, exception.kind, exception.id)
+      occurrences.set(exception.kind === 'extra' ? `extra:${exception.id}` : exception.originalDate, occurrence)
+    }
+  }
+  return [...occurrences.values()].sort((a, b) => a.start.localeCompare(b.start) || a.id.localeCompare(b.id))
+}

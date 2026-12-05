@@ -1,0 +1,9 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "app-updates",
+  "description": "Signed Windows app updates for the local main window only.",
+  "local": true,
+  "windows": ["main"],
+  "platforms": ["windows"],
+  "permissions": ["updater:allow-check", "updater:allow-download-and-install"]
+}

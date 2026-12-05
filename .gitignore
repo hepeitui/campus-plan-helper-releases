@@ -1,0 +1,54 @@
+node_modules/
+dist/
+target/
+/artifacts/
+src-tauri/gen/schemas/
+*.local
+*.sqlite3*
+*.sqlite
+*.sqlite-*
+*.db
+*.db-*
+/data/
+
+# Private instructions and records stay outside the source package.
+/AGENTS.md
+/.local-notes/
+/*_RESEARCH.md
+/*_PLAN.md
+/*_ACCEPTANCE.md
+/*_DIAGNOSTICS.md
+/SESSION_*.md
+/logs/
+*.log
+*.jsonl
+*.cplbackup
+
+# Python caches and generated Tauri Android dependencies.
+__pycache__/
+*.py[cod]
+.tauri/
+
+# Local environment secrets; keep shareable examples.
+.env
+.env.*
+!.env.example
+!.env.*.example
+
+# Android / Gradle generated files (keep native project sources).
+.gradle/
+.kotlin/
+.cxx/
+.externalNativeBuild/
+build/
+local.properties
+captures/
+
+# Android signing credentials and private signing keys.
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.key
+key.properties
+keystore.properties

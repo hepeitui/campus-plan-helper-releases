@@ -1,0 +1,5 @@
+import { expect, it } from 'vitest'
+import { ADAPTER_SCHOOLS, ADAPTER_REVISION, adapterSourceKey, findAdapterSchools } from './adapter-catalog'
+it('exposes the pinned real inventory including the unsupported school',()=>{expect(ADAPTER_REVISION).toMatch(/^[a-f0-9]{40}$/);expect(ADAPTER_SCHOOLS).toHaveLength(282);expect(ADAPTER_SCHOOLS.flatMap(s=>s.adapters)).toHaveLength(309);expect(ADAPTER_SCHOOLS.find(s=>s.id.toUpperCase()==='HBUE')?.adapters).toEqual([]);expect(ADAPTER_SCHOOLS.some(s=>s.id==='GLOBAL_TOOLS')).toBe(false)})
+it('preserves insecure upstream entry URLs without silently upgrading them',()=>{expect(ADAPTER_SCHOOLS.flatMap(s=>s.adapters).filter(a=>a.entryUrl.startsWith('http:'))).toHaveLength(78)})
+it('searches school names and stable IDs without inventing dedicated adapters',()=>{expect(findAdapterSchools('HBUE').map(s=>s.id.toUpperCase())).toContain('HBUE');expect(findAdapterSchools('NCST')).toEqual([]);expect(adapterSourceKey('school','one')).not.toBe(adapterSourceKey('school','two'));expect(adapterSourceKey('school','one')).not.toBe(adapterSourceKey('other','one'))})

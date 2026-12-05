@@ -1,0 +1,34 @@
+import type { EventInput } from '@fullcalendar/core'
+import { DateTime } from 'luxon'
+import type { Schedule } from '../../shared/domain/workspace'
+import { ScheduleItem } from '../../shared/domain/planning'
+
+/** Occupancy intervals use half-open overlap; boundary markers use half-open points. */
+export function scheduleCalendarEvents(schedules: Schedule[], options: { range?: { start: string; end: string }; boundariesOnly?: boolean } = {}): EventInput[] {
+  const from = options.range ? DateTime.fromISO(options.range.start, { zone: 'Asia/Shanghai' }).toMillis() : -Infinity
+  const to = options.range ? DateTime.fromISO(options.range.end, { zone: 'Asia/Shanghai' }).toMillis() : Infinity
+  if (Number.isNaN(from) || Number.isNaN(to) || to <= from) return []
+  return schedules.flatMap<EventInput>(schedule => {
+    const interval = new ScheduleItem(schedule).interval()
+    if (!interval) return []
+    const { start, end } = interval
+    const actualTime = `开始 ${DateTime.fromISO(schedule.start).setZone('Asia/Shanghai').toFormat('yyyy-MM-dd HH:mm')} / 结束 ${DateTime.fromISO(schedule.end).setZone('Asia/Shanghai').toFormat('yyyy-MM-dd HH:mm')}`
+    if (options.boundariesOnly) {
+      return (['start', 'end'] as const).filter(boundary => {
+        const point = boundary === 'start' ? start : end
+        return point >= from && point < to
+      }).map(boundary => ({
+        id: `schedule/${schedule.id}/${boundary}`, title: schedule.title,
+        start: schedule[boundary], allDay: false, classNames: ['personal-event', 'calendar-point'],
+        extendedProps: { entityId: schedule.id, entityKind: 'schedule', boundary, actualTime: `${boundary === 'start' ? '开始' : '结束'} ${DateTime.fromISO(schedule[boundary]).setZone('Asia/Shanghai').toFormat('HH:mm')}`, location: schedule.location },
+      }))
+    }
+    if (end <= from || start >= to) return []
+    return [{
+      id: `schedule/${schedule.id}`, title: schedule.title,
+      start: schedule.start, end: schedule.end, allDay: false,
+      classNames: ['personal-event'],
+      extendedProps: { entityId: schedule.id, entityKind: 'schedule', boundary: 'range', actualTime, location: schedule.location },
+    }]
+  })
+}

@@ -1,0 +1,10 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/widget_root" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:padding="12dp" android:background="@drawable/planner_widget_background">
+<LinearLayout android:layout_width="match_parent" android:layout_height="40dp" android:orientation="horizontal" android:gravity="center_vertical">
+<TextView android:id="@+id/widget_title" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:fontFamily="sans" android:textSize="18sp" android:textStyle="bold" android:textColor="@color/planner_widget_text" android:maxLines="1" android:ellipsize="end" android:text="学程"/>
+<TextView android:id="@+id/widget_refresh" android:layout_width="56dp" android:layout_height="40dp" android:gravity="center" android:fontFamily="sans" android:text="刷新" android:contentDescription="刷新课程和任务" android:textSize="12sp" android:textColor="@color/planner_widget_accent" android:background="@drawable/planner_widget_button"/>
+</LinearLayout>
+<LinearLayout android:id="@+id/widget_content" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="vertical" android:paddingTop="4dp">
+<TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:fontFamily="sans" android:textSize="14sp" android:textColor="@color/planner_widget_text" android:text="正在读取日程；请先打开学程完成初始化。"/>
+</LinearLayout>
+<TextView android:id="@+id/widget_footer" android:layout_width="match_parent" android:layout_height="36dp" android:gravity="bottom" android:fontFamily="sans" android:textSize="12sp" android:textColor="@color/planner_widget_secondary" android:maxLines="2" android:ellipsize="end" android:text="尚未更新 · 点击打开学程"/>
+</LinearLayout>

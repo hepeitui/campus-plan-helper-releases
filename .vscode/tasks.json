@@ -1,0 +1,23 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Rust: local persistence tests",
+      "type": "process",
+      "command": "cmd.exe",
+      "args": ["/d", "/c", "call C:\\Dev\\BuildTools\\Common7\\Tools\\VsDevCmd.bat -arch=x64 -host_arch=x64 && cargo test --manifest-path src-tauri/Cargo.toml --no-default-features --test local_first"],
+      "options": {"cwd": "${workspaceFolder}", "env": {"RUSTUP_HOME": "C:\\Dev\\Rust", "CARGO_HOME": "C:\\Dev\\Cargo", "PATH": "C:\\Dev\\Cargo\\bin;${env:PATH}"}},
+      "group": "test",
+      "problemMatcher": ["$rustc"]
+    },
+    {
+      "label": "Tauri: development",
+      "type": "process",
+      "command": "cmd.exe",
+      "args": ["/d", "/c", "call C:\\Dev\\BuildTools\\Common7\\Tools\\VsDevCmd.bat -arch=x64 -host_arch=x64 && npm run tauri -- dev"],
+      "options": {"cwd": "${workspaceFolder}", "env": {"RUSTUP_HOME": "C:\\Dev\\Rust", "CARGO_HOME": "C:\\Dev\\Cargo", "PATH": "C:\\Dev\\Cargo\\bin;${env:PATH}"}},
+      "isBackground": true,
+      "problemMatcher": []
+    }
+  ]
+}
