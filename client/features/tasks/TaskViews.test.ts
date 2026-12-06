@@ -6,11 +6,13 @@ import TaskViews from './TaskViews.vue'
 import { projectWorkspace } from '../../shared/domain/workspace'
 import { adopt, useWorkspace } from '../../shared/state/workspace'
 import type { Command, Workspace } from '../../shared/native'
+import { t } from '../../i18n'
 
 const boundary = vi.hoisted(() => ({ invoke: vi.fn() }))
 vi.mock('@tauri-apps/api/core', () => ({ isTauri: () => false, invoke: boundary.invoke }))
 let app: App, host: HTMLElement, data: Workspace
 const edited = vi.fn()
+const created = vi.fn()
 async function settle() { for (let i = 0; i < 8; i++) { await Promise.resolve(); await nextTick() } }
 function control(label: string) { const found = host.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`); expect(found).not.toBeNull(); return found! }
 function seed(payload: Record<string, unknown>) {
@@ -19,6 +21,7 @@ function seed(payload: Record<string, unknown>) {
 }
 beforeEach(async () => {
   edited.mockReset()
+  created.mockReset()
   vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2026-11-25T00:00:00+08:00'))
   data = { workspaceId: 'task-consumer', workspaceRevision: 7, deviceId: 'synthetic', entities: [], settings: { cloudEnabled: false, xxtEnabled: false } }
   boundary.invoke.mockReset()
@@ -35,13 +38,13 @@ beforeEach(async () => {
   vi.spyOn(window, 'confirm').mockReturnValue(true)
   seed({ title: '作业', status: 'done', due: '2026-11-25T12:00:00+08:00' })
   host = document.createElement('div'); document.body.append(host)
-  app = createApp({ setup() { const { workspace } = useWorkspace(); const tasks = computed(() => projectWorkspace(workspace.value!).tasks); return () => h(TaskViews, { tasks: tasks.value, onEdit: edited }) } })
+  app = createApp({ setup() { const { workspace } = useWorkspace(); const tasks = computed(() => projectWorkspace(workspace.value!).tasks); return () => h(TaskViews, { tasks: tasks.value, onEdit: edited, onCreate: created }) } })
   app.mount(host); await settle()
 })
 afterEach(() => { app?.unmount(); host?.remove(); vi.useRealTimers(); vi.restoreAllMocks() })
 
 it('deletes completed tasks directly from the list using the current entity revision', async () => {
-  control('删除作业').click(); await settle()
+  control(t('tasks.delete-label', { title: '作业' })).click(); await settle()
   expect(boundary.invoke).toHaveBeenCalledWith('commit', expect.objectContaining({ command: { id: 'task-one', kind: 'task', deleted: true, payload: null }, expectedRevision: 7 }))
   expect(host.textContent).not.toContain('作业')
   expect(data.entities[0].versions[0].deleted).toBe(true)
@@ -50,23 +53,23 @@ it('deletes completed tasks directly from the list using the current entity revi
 it('retains a failed deletion and disables repeated actions until it settles', async () => {
   let fail!: (reason: Error) => void
   boundary.invoke.mockImplementationOnce(() => new Promise((_resolve, reject) => { fail = reject }))
-  const remove = control('删除作业'); remove.click(); await settle()
+  const remove = control(t('tasks.delete-label', { title: '作业' })); remove.click(); await settle()
   expect(remove.disabled).toBe(true)
   remove.click(); expect(boundary.invoke).toHaveBeenCalledTimes(1)
   fail(new Error('LOCAL_EDIT_CONFLICT')); await settle()
-  expect(host.textContent).toContain('作业'); expect(control('删除作业').disabled).toBe(false)
+  expect(host.textContent).toContain('作业'); expect(control(t('tasks.delete-label', { title: '作业' })).disabled).toBe(false)
   expect(data.entities[0].versions[0].deleted).toBe(false)
-  control('删除作业').click(); await settle(); expect(host.textContent).not.toContain('作业')
+  control(t('tasks.delete-label', { title: '作业' })).click(); await settle(); expect(host.textContent).not.toContain('作业')
 })
 
 it('requires explicit whole-series consent and never tombstones an occurrence identity', async () => {
   const key = '2026-11-25T12:00:00+08:00'
   seed({ title: '重复', status: 'todo', due: key, recurrence: { unit: 'day', interval: 1 }, occurrenceStatuses: { [key]: 'done' } }); await settle()
   vi.mocked(window.confirm).mockReturnValueOnce(false)
-  control('删除重复').click(); await settle()
+  control(t('tasks.delete-label', { title: '重复' })).click(); await settle()
   expect(window.confirm).toHaveBeenCalledWith('删除整组重复任务？所有次数都会删除。')
   expect(boundary.invoke).not.toHaveBeenCalled()
-  control('删除重复').click(); await settle()
+  control(t('tasks.delete-label', { title: '重复' })).click(); await settle()
   expect(data.entities[0].versions[0].deleted).toBe(true)
   expect(host.textContent).not.toContain('重复')
 })
@@ -87,7 +90,7 @@ it('completes and restores only the selected occurrence while keeping completed 
 
 it('deletes completed unscheduled tasks', async () => {
   seed({ title: '无日期', status: 'done' }); await settle()
-  control('删除无日期').click(); await settle()
+  control(t('tasks.delete-label', { title: '无日期' })).click(); await settle()
   expect(data.entities[0].versions[0].deleted).toBe(true)
 })
 
@@ -165,10 +168,65 @@ it('moves a checked task behind unfinished dated and undated tasks and restores 
     { title: '之前完成', status: 'done', due: '2026-11-23T12:00:00+08:00' },
   ]); await settle()
   expect(titles()).toEqual(['较早', '较晚', '无日期', '之前完成', '完成无日期'])
-  host.querySelector<HTMLInputElement>('input[aria-label="完成较早"]')!.click(); await settle()
+  host.querySelector<HTMLInputElement>('input:not(:checked)')!.click(); await settle()
   expect(titles()).toEqual(['较晚', '无日期', '之前完成', '较早', '完成无日期'])
-  expect(host.querySelector<HTMLInputElement>('input[aria-label="完成较早"]')!.checked).toBe(true)
-  host.querySelector<HTMLInputElement>('input[aria-label="完成较早"]')!.click(); await settle()
+  const completed = host.querySelector<HTMLInputElement>('input[aria-label="' + t('tasks.restore-label', { title: '较早' }) + '"]')!
+  expect(completed.checked).toBe(true)
+  completed.click(); await settle()
   expect(titles()).toEqual(['较早', '较晚', '无日期', '之前完成', '完成无日期'])
-  expect(host.querySelector<HTMLInputElement>('input[aria-label="完成较早"]')!.checked).toBe(false)
+  expect(host.querySelector<HTMLInputElement>('input[aria-label="' + t('tasks.complete-label', { title: '较早' }) + '"]')!.checked).toBe(false)
+})
+
+it('reverses dated tasks within each completion group while keeping undated tasks last and ties stable', async () => {
+  seedTasks([
+    { title: '早', status: 'todo', due: '2026-11-24T12:00:00+08:00' },
+    { title: '晚甲', status: 'in_progress', due: '2026-11-28T12:00:00+08:00' },
+    { title: '无日期', status: 'todo' },
+    { title: '晚乙', status: 'todo', due: '2026-11-28T12:00:00+08:00' },
+    { title: '完成早', status: 'done', date: '2026-11-23' },
+    { title: '完成晚', status: 'done', date: '2026-11-25' },
+    { title: '完成无日期', status: 'done' },
+  ]); await settle()
+  const sort = host.querySelector<HTMLSelectElement>('.task-sort select')!
+  sort.value = 'descending'; sort.dispatchEvent(new Event('change', { bubbles: true })); await settle()
+  expect(titles()).toEqual(['晚甲', '晚乙', '早', '无日期', '完成晚', '完成早', '完成无日期'])
+  sort.value = 'ascending'; sort.dispatchEvent(new Event('change', { bubbles: true })); await settle()
+  expect(titles()).toEqual(['早', '晚甲', '晚乙', '无日期', '完成早', '完成晚', '完成无日期'])
+})
+
+it('offers a creation action from the empty list', async () => {
+  seedTasks([]); await settle()
+  host.querySelector<HTMLButtonElement>('.task-empty button')!.click(); await settle()
+  expect(created).toHaveBeenCalledOnce()
+  expect(host.querySelector('.task-row')).toBeNull()
+})
+
+it('distinguishes identical recurrence titles through each occurrence date and notes for every row action', async () => {
+  seed({
+    title: '重复作业',
+    notes: '带上实验记录',
+    status: 'todo',
+    due: '2026-11-24T12:00:00+08:00',
+    recurrence: { unit: 'day', interval: 1 },
+    occurrenceStatuses: { '2026-11-24T12:00:00+08:00': 'done' },
+  }); await settle()
+  const rows = [...host.querySelectorAll<HTMLElement>('.task-row')]
+  const descriptions = rows.map(row => {
+    const name = row.querySelector<HTMLButtonElement>('.task-name')!
+    expect(name.getAttribute('aria-label')).toBe(t('tasks.edit-label', { title: '重复作业' }))
+    const ids = name.getAttribute('aria-describedby')!.split(' ')
+    const elements = ids.map(id => document.getElementById(id)!)
+    expect(elements.every(element => element && row.contains(element))).toBe(true)
+    expect(elements.map(element => element.textContent)).toEqual([
+      row.querySelector('small')!.textContent,
+      '带上实验记录',
+    ])
+    for (const control of row.querySelectorAll('button, input, select')) {
+      expect(control.getAttribute('aria-describedby')).toBe(ids.join(' '))
+    }
+    return elements[0]!.textContent
+  })
+  expect(new Set(descriptions).size).toBe(2)
+  const ids = [...host.querySelectorAll('[id]')].map(element => element.id)
+  expect(new Set(ids).size).toBe(ids.length)
 })

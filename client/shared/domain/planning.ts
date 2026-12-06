@@ -1,4 +1,5 @@
 import { DateTime } from 'luxon'
+import { t } from '../../i18n'
 import type { Command } from '../native'
 import type { Task, Schedule, Observance } from './workspace'
 import { validInstant } from './instant'
@@ -50,7 +51,7 @@ export class ObservanceItem extends PlanningItem<Observance> {
     return !boundariesOnly && validDate(this.data.date) && this.data.date >= range.start && this.data.date < range.end
   }
   override saveCommand(): Command {
-    if (!this.title.trim() || !validDate(this.data.date)) throw new Error('请填写名称和有效日期')
+    if (!this.title.trim() || !validDate(this.data.date)) throw new Error(t('entity.validation.name-date-required'))
     return { id: this.id, kind: this.kind, deleted: false, payload: { title: this.title, date: this.data.date } }
   }
 }

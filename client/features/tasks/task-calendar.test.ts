@@ -107,6 +107,8 @@ describe('task calendar consumer projection', () => {
     expect(events.every(event => event.extendedProps.status === 'todo')).toBe(true)
     expect(events.map(event => event.color)).toEqual([taskColor(task.id), taskColor(task.id)])
     expect(ends.map(event => event.color)).toEqual(events.map(event => event.color))
+    expect(events.every(event => event.textColor === 'var(--color-text-primary)')).toBe(true)
+    expect(events.every(event => event.backgroundColor === `color-mix(in srgb, ${taskColor(task.id)} 12%, var(--color-surface))`)).toBe(true)
     expect(taskColor('other-task')).not.toBe(taskColor(task.id))
     const interval = { ...task, start: '2026-11-20T08:00:00+08:00', due: '2026-11-20T09:00:00+08:00' }
     expect(taskCalendarEvents([interval])[0]?.color).toBe(taskCalendarEvents([interval], { boundariesOnly: true })[0]?.color)

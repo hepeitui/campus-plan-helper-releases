@@ -54,7 +54,7 @@ it('uses real browser fetch for custom ICS and preserves custom URLs', async () 
   expect(result.holidays).toEqual([{ date: '2026-10-01', name: '校庆', source: url }])
   expect(result.sourceUrl).toBe(url)
   expect(native.invoke).not.toHaveBeenCalled()
-  expect(() => parseHolidayPayload('BEGIN:VEVENT\nDTSTART:20260230\nSUMMARY:无效\nEND:VEVENT', url)).toThrow('No valid holidays')
+  expect(() => parseHolidayPayload('BEGIN:VEVENT\nDTSTART:20260230\nSUMMARY:无效\nEND:VEVENT', url)).toThrow('未找到有效节假日日期')
 })
 it('throttles automatic success but forces manual requests and invalidates the cache when changing sources', async () => {
   const fetcher = vi.fn<typeof fetch>().mockImplementation(async () => response())

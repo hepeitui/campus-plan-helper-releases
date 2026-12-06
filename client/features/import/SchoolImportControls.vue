@@ -4,9 +4,12 @@ import { emit as emitEvent, listen, type UnlistenFn } from '@tauri-apps/api/even
 import { closeSchoolImport, resolveSchoolAdapterInteraction } from '../../shared/native'
 import { readSchoolCapture } from './school-capture'
 import { onMounted, onBeforeUnmount, ref } from 'vue'
+import { useI18n } from '../../i18n'
+import { vDialog } from '../../shared/directives/dialog'
+const { t } = useI18n()
 
 const busy = ref(false)
-const notice = ref('本人登录并打开课表后，手动读取当前页')
+const notice = ref('ready')
 const error = ref('')
 interface Interaction { requestId:string;kind:'alert'|'prompt'|'selection';title:string;content?:string;defaultText?:string;items?:string[];defaultSelectedIndex?:number }
 const interaction=ref<Interaction>()
@@ -19,9 +22,9 @@ onBeforeUnmount(()=>{disposed=true;unlisten?.()})
 async function resolve(value:string|number|boolean|null){const request=interaction.value;if(!request)return;interaction.value=undefined;try{await resolveSchoolAdapterInteraction(request.requestId,value)}catch(cause){error.value=String(cause)}}
 async function capture() {
   if (busy.value) return
-  busy.value = true; error.value = ''; notice.value = '正在读取课表…'
-  try { const payload = await readSchoolCapture(); await emitEvent('school-capture-ready', payload); notice.value = '已读取，请返回应用核对预览' }
-  catch (cause) { error.value = String(cause); notice.value = '操作失败，教务窗口保持打开' }
+  busy.value = true; error.value = ''; notice.value = 'reading'
+  try { const payload = await readSchoolCapture(); await emitEvent('school-capture-ready', payload); notice.value = 'read' }
+  catch (cause) { error.value = String(cause); notice.value = 'failed' }
   finally { busy.value = false }
 }
 async function close() {
@@ -31,24 +34,29 @@ async function close() {
 
 <template>
   <div class="school-controls-shell">
-    <section class="school-controls" role="dialog" aria-label="课表导入操作">
-      <strong>课表导入操作</strong>
-      <p>{{ notice }}</p>
-      <button :disabled="busy" @click="capture">手动读取当前页</button>
-      <button :disabled="busy" @click="close">关闭导入窗口</button>
+    <section class="school-controls" role="region" :aria-label="t('import.controls.title')" :aria-busy="busy">
+      <strong>{{t('import.controls.title')}}</strong>
+      <p role="status">{{ t(`import.controls.${notice}`) }}</p>
+      <button :disabled="busy" @click="capture">{{t('import.read-current')}}</button>
+      <button :disabled="busy" @click="close">{{t('import.controls.close-window')}}</button>
       <small v-if="error" role="alert">{{ error }}</small>
-      <form v-if="interaction" role="dialog" aria-modal="true" :aria-label="interaction.title" @submit.prevent="resolve(interaction.kind==='alert'?true:interaction.kind==='prompt'?answer:selection)">
+      <form v-if="interaction" v-dialog role="dialog" aria-modal="true" :aria-label="interaction.title" @keydown.esc.stop="resolve(null)" @submit.prevent="resolve(interaction.kind==='alert'?true:interaction.kind==='prompt'?answer:selection)">
         <strong>{{interaction.title}}</strong><p v-if="interaction.content">{{interaction.content}}</p>
-        <label v-if="interaction.kind==='prompt'">适配器请求的输入<input v-model="answer" type="text" maxlength="4096"></label>
-        <label v-if="interaction.kind==='selection'">选择项目<select v-model.number="selection"><option v-for="(item,index) in interaction.items" :key="index" :value="index">{{item}}</option></select></label>
-        <button type="submit">确认</button><button type="button" @click="resolve(null)">取消本次读取</button>
+        <label v-if="interaction.kind==='prompt'">{{t('import.controls.adapter-input')}}<input v-model="answer" type="text" maxlength="4096"></label>
+        <label v-if="interaction.kind==='selection'">{{t('import.controls.select-item')}}<select v-model.number="selection"><option v-for="(item,index) in interaction.items" :key="index" :value="index">{{item}}</option></select></label>
+        <button type="submit">{{t('import.controls.confirm')}}</button><button type="button" @click="resolve(null)">{{t('import.controls.cancel-read')}}</button>
       </form>
     </section>
   </div>
 </template>
 
 <style scoped>
-.school-controls-shell{position:fixed;inset:0;z-index:9999;pointer-events:none;display:flex;align-items:flex-end;justify-content:flex-end;padding:18px}
-.school-controls{pointer-events:auto;display:grid;gap:8px;width:300px;padding:14px;border:1px solid var(--line,#d9dee7);border-radius:10px;background:var(--surface,#fff);box-shadow:0 10px 30px rgb(0 0 0 / 18%)}
-.school-controls p,.school-controls small{margin:0;overflow-wrap:anywhere}.school-controls button{min-height:40px}
+.school-controls-shell{position:fixed;inset:0;z-index:var(--z-dialog);pointer-events:none;display:flex;align-items:flex-end;justify-content:flex-end;padding:var(--space-lg)}
+.school-controls{pointer-events:auto;display:grid;gap:var(--space-md);width:min(var(--width-school-controls),100%);max-height:100%;overflow:auto;padding:var(--space-lg);border:var(--border-width) solid var(--color-border);border-radius:var(--radius-lg);background:var(--color-surface);color:var(--color-text-primary);box-shadow:var(--shadow-lg)}
+.school-controls p,.school-controls small{margin:0;overflow-wrap:anywhere;color:var(--color-text-primary);font-size:var(--font-size-body)}
+.school-controls button{min-height:var(--height-md)}
+.school-controls form,.school-controls label{display:grid;gap:var(--space-sm);min-width:0}
+.school-controls form{padding:var(--space-md);border-radius:var(--radius-md);background:var(--color-background)}
+.school-controls input,.school-controls select{min-width:0;width:100%}
+@media(max-width:640px){.school-controls-shell{padding:var(--space-sm)}.school-controls button,.school-controls input,.school-controls select{min-height:var(--height-lg)}}
 </style>

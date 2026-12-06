@@ -10,6 +10,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { HOLIDAY_SYNC_STORAGE_KEY } from '../features/sync/holidays'
 import { buildImportPreview } from '../features/import'
 import type { Semester } from '../shared/domain/academic'
+import { t } from '../i18n'
 
 interface WorkspaceTestState {
   workspace: Ref<Workspace | undefined>
@@ -194,7 +195,7 @@ it('awaits workspace loading, walks real pages forwards and backwards, and compl
   await click('下一部分'); step('查看与安排时间', '3 / 7')
   expect(document.querySelector('[data-onboarding="calendar"].driver-active-element')).not.toBeNull()
   await click('下一部分'); step('从一件任务开始', '4 / 7'); page('任务')
-  expect(host.querySelector('[data-onboarding="tasks"]')?.textContent).toContain('新建安排')
+  expect(host.querySelector('[data-onboarding="tasks"]')?.textContent).toContain('新建任务')
   expect(document.querySelector('[data-onboarding="tasks"].driver-active-element')).not.toBeNull()
   await click('上一步'); step('查看与安排时间', '3 / 7'); page('日历')
   expect(host.querySelector('[data-onboarding="calendar"]')).not.toBeNull()
@@ -202,8 +203,8 @@ it('awaits workspace loading, walks real pages forwards and backwards, and compl
   await click('下一部分'); await click('下一部分')
   step('导入学习通作业与考试', '5 / 7'); page('设置')
   expect(popover()?.querySelectorAll('ol li')).toHaveLength(4)
-  expect(popover()?.textContent).toContain('本机输入学习通手机号／超星号与学习通密码')
-  expect(popover()?.textContent).toContain('不会自动开启定期同步或后台运行')
+  expect(popover()?.textContent).toContain(t('onboarding.steps.xxt.login'))
+  expect(popover()?.textContent).toContain(t('onboarding.steps.xxt.privacy'))
   expect(invoke).not.toHaveBeenCalled()
   await click('下一部分'); step('导出与导入完整记录', '6 / 7'); page('设置')
   expect(popover()?.querySelectorAll('ol li')).toHaveLength(4)
@@ -246,6 +247,7 @@ it.each(['close', 'Escape'])('ignores overlay clicks and remembers %s dismissal'
 })
 
 it('does not guide a failed load, starts after retry, and does not reopen on background refresh', async () => {
+  mocks.native = true
   mocks.refresh.mockImplementationOnce(async () => { error.value = 'Unable to load'; busy.value = false })
   await mount(); noTour()
   const retry = Array.from(host.querySelectorAll<HTMLButtonElement>('button')).find(button => button.textContent === '重新读取')
@@ -259,7 +261,7 @@ it('explains a hidden import entry, preserves its preference, and still complete
   localStorage.setItem(displayKey, JSON.stringify({ schoolImport: false }))
   await ready(); await click('下一部分')
   step('导入你的课表', '2 / 7')
-  expect(popover()?.textContent).toContain('课表导入入口已在设置中隐藏')
+  expect(popover()?.textContent).toContain(t('onboarding.hidden-import'))
   expect(host.querySelector('[data-onboarding="import"]')).toBeNull()
   expect(document.querySelector('[data-onboarding="import"].driver-active-element')).toBeNull()
   for (let i = 0; i < 5; i++) await click('下一部分')
@@ -421,4 +423,13 @@ it.each([false,true])('renders imported original details through workspace occur
   const detail = host.querySelector('[data-calendar-detail]')!
   expect(detail.textContent).toContain(original)
   expect(detail.textContent).toContain('我自己的笔记')
+})
+
+it('explains browser-only preview without presenting unavailable native IPC as database damage', async () => {
+  mocks.refresh.mockImplementationOnce(async () => { error.value = "TypeError: Cannot read properties of undefined (reading 'invoke')"; busy.value = false })
+  await mount(); noTour()
+  expect(host.querySelector('[role="status"]')?.textContent).toContain('浏览器仅可预览界面')
+  expect(host.textContent).not.toContain('TypeError')
+  expect(host.textContent).not.toContain('无法打开本机数据库')
+  expect(host.querySelector<HTMLButtonElement>('.mobile-create')?.disabled).toBe(true)
 })

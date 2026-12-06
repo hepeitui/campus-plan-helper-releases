@@ -3,6 +3,8 @@ import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useWorkspace } from '../../shared/state/workspace'
 import type { XxtAutomationStatus, XxtAutomationSettings } from '../sync/xxt'
 import { xxtNativeAvailable, xxtAutomationStatus, configureXxtAutomation, requestXxtNotificationPermission, openXxtAutomationSettings } from '../sync/xxt-native'
+import { useI18n } from '../../i18n'
+const { t } = useI18n()
 const { workspace } = useWorkspace()
 const available = xxtNativeAvailable()
 const android = /Android/i.test(navigator.userAgent)
@@ -10,7 +12,7 @@ const windows = /Windows/i.test(navigator.userAgent)
 const automation = ref<XxtAutomationStatus | null>(null)
 const busy = ref(false)
 const notice = ref('')
-const permissionLabels = { granted: '已允许', denied: '已拒绝', unknown: '由系统设置控制', not_applicable: '不适用' }
+const permissionKeys = { granted: 'granted', denied: 'denied', unknown: 'unknown', not_applicable: 'not-applicable' } as const
 let epoch = 0
 let disposed = false
 async function run(action: (id: string) => Promise<XxtAutomationStatus | void>) {
@@ -20,7 +22,7 @@ async function run(action: (id: string) => Promise<XxtAutomationStatus | void>) 
   const current = () => !disposed && token === epoch && workspace.value?.workspaceId === id
   busy.value = true; notice.value = ''
   try { const value = await action(id); if (current() && value) automation.value = value }
-  catch (error) { if (current()) notice.value = `操作失败，现有设置保持不变：${String(error)}` }
+  catch (error) { if (current()) notice.value = t('reminder.operation-failed', { error: String(error) }) }
   finally { if (current()) busy.value = false }
 }
 function reload() { return run(id => xxtAutomationStatus(id)) }
@@ -39,28 +41,38 @@ onBeforeUnmount(() => { disposed = true; ++epoch; window.removeEventListener('fo
 </script>
 <template>
   <section class="local-reminders" aria-labelledby="local-reminders-title">
-    <h3 id="local-reminders-title">本机提醒</h3>
-    <p>无需学习通登录或后台联网，按已保存的任务与日程提醒规则执行。保存规则不会自动开启通知权限。</p>
-    <p v-if="!available" role="status">本机提醒需要原生应用；浏览器无法配置本机通知或申请设备权限。</p>
+    <h3 id="local-reminders-title">{{ t('reminder.title') }}</h3>
+    <p>{{ t('reminder.description') }}</p>
+    <p v-if="!available" class="reminder-status" role="status">{{ t('reminder.native-required') }}</p>
     <template v-else>
       <template v-if="automation">
-        <label class="check"><input type="checkbox" :checked="automation.settings.systemNotificationsEnabled" :disabled="busy" @change="configure('systemNotificationsEnabled', $event)">开启系统通知</label>
-        <p>通知权限：{{ permissionLabels[automation.notificationPermission] }}。关闭通知只停系统展示，应用内消息保留。停用同步或断开来源不删除离线提醒。</p>
-        <p v-if="windows">Windows 需要应用进程运行，退出后不能提醒；系统显示仍受 Windows 通知／专注模式控制。</p>
-        <div class="actions"><button type="button" :disabled="busy" @click="run(() => requestXxtNotificationPermission())">申请通知权限</button><button type="button" :disabled="busy" @click="run(() => openXxtAutomationSettings('notifications'))">打开系统通知设置</button></div>
+        <label class="check"><input type="checkbox" :checked="automation.settings.systemNotificationsEnabled" :disabled="busy" @change="configure('systemNotificationsEnabled', $event)">{{ t('reminder.enable-notifications') }}</label>
+        <p role="status">{{ t('reminder.notification-status', { permission: t(`reminder.permission.${permissionKeys[automation.notificationPermission]}`) }) }}</p>
+        <p v-if="windows">{{ t('reminder.windows-hint') }}</p>
+        <div class="actions"><button type="button" :disabled="busy" @click="run(() => requestXxtNotificationPermission())">{{ t('reminder.request-permission') }}</button><button type="button" :disabled="busy" @click="run(() => openXxtAutomationSettings('notifications'))">{{ t('reminder.open-notification-settings') }}</button></div>
         <template v-if="android">
-          <label class="check"><input type="checkbox" :checked="automation.settings.exactRemindersEnabled" :disabled="busy" @change="configure('exactRemindersEnabled', $event)">开启精确提醒</label>
-          <p>精确提醒权限：{{ permissionLabels[automation.exactAlarmPermission] }}；未授权时使用非精确提醒，系统可能延迟。Android 提醒受通知权限、精确提醒权限及系统电池限制；强行停止后请重新打开应用。</p>
-          <div class="actions"><button type="button" :disabled="busy" @click="run(() => openXxtAutomationSettings('exact_alarm'))">申请精确提醒权限</button><button type="button" :disabled="busy" @click="run(() => openXxtAutomationSettings('battery'))">查看后台与电池设置</button></div>
+          <label class="check"><input type="checkbox" :checked="automation.settings.exactRemindersEnabled" :disabled="busy" @change="configure('exactRemindersEnabled', $event)">{{ t('reminder.enable-precise') }}</label>
+          <p role="status">{{ t('reminder.exact-status', { permission: t(`reminder.permission.${permissionKeys[automation.exactAlarmPermission]}`) }) }}</p>
+          <div class="actions"><button type="button" :disabled="busy" @click="run(() => openXxtAutomationSettings('exact_alarm'))">{{ t('reminder.request-exact') }}</button><button type="button" :disabled="busy" @click="run(() => openXxtAutomationSettings('battery'))">{{ t('reminder.open-battery-settings') }}</button></div>
         </template>
-        <p v-if="automation.lastError" role="alert">提醒状态：{{ automation.lastError }}</p>
+        <p v-if="automation.lastError" role="alert">{{ t('reminder.status-error', { error: automation.lastError }) }}</p>
       </template>
-      <button type="button" :disabled="busy" @click="reload">刷新提醒状态</button>
+      <button type="button" :disabled="busy" @click="reload">{{ t('reminder.refresh') }}</button>
     </template>
-    <p v-if="busy" role="status">正在读取或保存本机设置…</p>
+    <p v-if="busy" role="status">{{ t('reminder.processing') }}</p>
     <p v-if="notice" role="alert">{{ notice }}</p>
   </section>
 </template>
 <style scoped>
-.local-reminders{display:grid;gap:12px;min-width:0;padding:16px;background:var(--ground,#f7f8fa)}h3,p{margin:0}p{overflow-wrap:anywhere}.check{display:flex;align-items:center;gap:8px}.check input{flex:none}.actions{display:flex;flex-wrap:wrap;gap:8px}button,input{min-height:44px}button:focus-visible,input:focus-visible{outline:2px solid currentColor;outline-offset:3px}@media(max-width:640px){.actions{display:grid}.actions button{width:100%}}
+.local-reminders { display:grid; gap:var(--space-lg); min-width:0; padding:var(--space-xl); }
+h3,p { margin:0; }
+h3 { font-size:var(--font-size-section); }
+p { overflow-wrap:anywhere; color:var(--color-text-secondary); }
+.check { display:flex; align-items:center; gap:var(--space-sm); min-height:var(--height-lg); }
+.check input { flex:none; }
+.actions { display:flex; flex-wrap:wrap; gap:var(--space-sm); }
+button { justify-self:start; }
+.reminder-status,[role=alert] { padding:var(--space-md); border-radius:var(--radius-md); background:var(--color-background); color:var(--color-text-primary); }
+[role=alert] { background:var(--color-danger-background); }
+@media(max-width:640px) { .local-reminders { padding:var(--space-lg); } .actions { display:grid; } .actions button { width:100%; } }
 </style>

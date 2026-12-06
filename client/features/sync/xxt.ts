@@ -37,8 +37,3 @@ export interface XxtAutomationStatus {
   nextRunAt: string | null
   lastError: string | null
 }
-export const XXT_SOURCE_COPY = {
-  name: '学习通自动同步',
-  status: '本人登录后读取作业、考试与通知；点击读取并加入直接保存，可选择定期同步',
-  limitations: '只读来源及必要的课程索引，不签到、不答题、不提交、不下载，不生成课表。登录会话仅由原生端保管。',
-} as const

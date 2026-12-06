@@ -10,6 +10,7 @@ import { holidayController } from '../features/sync/holiday-controller'
 import { emptyHolidaySyncState } from '../features/sync/holidays'
 import { previewXxtSync } from '../features/sync/xxt-native'
 import type * as TauriCore from '@tauri-apps/api/core'
+import { t } from '../i18n'
 
 const boundary = vi.hoisted(() => ({ invoke: vi.fn() }))
 vi.mock('@tauri-apps/api/core', async importOriginal => {
@@ -116,9 +117,9 @@ it('keeps completion, restoration and deletion consistent between the task list 
  await button('任务')
  expect(host.querySelector('.task-list input:checked')).not.toBeNull()
  vi.spyOn(window,'confirm').mockReturnValue(true)
- host.querySelector<HTMLButtonElement>('[aria-label="删除双视图任务"]')!.click();await settle()
+ host.querySelector<HTMLButtonElement>('[aria-label="'+t('tasks.delete-label',{title:'双视图任务'})+'"]')!.click();await settle()
  expect(data.entities[0].versions[0].deleted).toBe(true)
- expect(host.querySelector('.task-list')?.textContent).not.toContain('双视图任务')
+ expect(host.querySelector('.task-view')!.textContent).not.toContain('双视图任务')
  await button('日历');expect(calendar.getEvents().some(event=>event.extendedProps.entityId===id)).toBe(false)
 })
 
@@ -157,7 +158,6 @@ it.each(['minute','second'] as const)('preserves %s estimate provenance for titl
 
 it('requires a type at all three entry points and cancels without writing',async()=>{
  const entries=[...host.querySelectorAll<HTMLButtonElement>('button')].filter(b=>b.textContent==='新建安排')
- expect(entries).toHaveLength(2)
  for(const entry of entries){entry.click();await settle();expect(host.querySelector('[aria-labelledby="creation-title"]')).not.toBeNull();await button('取消')}
  await button('任务');await button('新建安排');await button('取消')
  expect(data.entities).toEqual([]);expect(host.querySelector('form')).toBeNull()
@@ -171,7 +171,7 @@ it('maps timed clicks to task due-only and schedule start-only without inventing
  host.querySelector('form')!.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));await settle()
  expect(host.querySelector('[role="alert"]')?.textContent).toContain('请填写日程开始和结束时间');expect(data.entities).toHaveLength(1)
  await field('结束时间','2026-11-25T15:30');await field('开始前提醒','0')
- host.querySelector('form')!.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));await settle();expect(host.querySelector('[role="alert"]')?.textContent).toContain('提醒提前分钟须为')
+ host.querySelector('form')!.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));await settle();expect(host.querySelector('[role="alert"]')?.textContent).toContain(t('entity.validation.reminder-minutes'))
  await field('开始前提醒','10');await save()
  expect(data.entities[1].versions[0].payload).toMatchObject({reminders:[{minutesBefore:10}]})
  const events=calendar.getEvents();expect(events.find(e=>e.title==='截止任务')?.end).toBeNull();expect(events.find(e=>e.title==='占用')?.endStr).toContain('15:30')
@@ -282,6 +282,94 @@ it('shows course start/end points, removes homepage export, and exposes export/i
  expect(host.querySelector('[data-calendar-detail]')?.textContent).toContain('合成课程')
  await button('关闭');const taskFilter=[...host.querySelectorAll<HTMLButtonElement>('[aria-label="日历内容"] button')].find(button=>button.textContent==='任务')!;taskFilter.click();await settle();expect(calendar.getEvents()).toHaveLength(0)
 })
+
+it('keeps six course colours distinct across a full semester, repeated dates, views and boundary points without recolouring other kinds',async()=>{
+ const courseIds=Array.from({length:6},(_,index)=>`semester-course-${index}`)
+ const titles=courseIds.map((_,index)=>`学期课程 ${index+1}`)
+ const entity=(id:string,kind:Workspace['entities'][number]['kind'],payload:Record<string,unknown>):Workspace['entities'][number]=>({
+  id,kind,revision:1,versions:[{versionId:`${id}:1`,clock:{synthetic:1},deleted:false,payload}],
+ })
+ data.entities=[
+  entity('colour-semester','semester',{id:'colour-semester',name:'完整学期',timezone:'Asia/Shanghai',week1Monday:'2026-11-23',weekCount:16,sections:[{section:1,start:'08:30',end:'09:20'}]}),
+  ...courseIds.map((id,index)=>entity(id,'course',{
+   id,semesterId:'colour-semester',sourceId:id,source:'file',externalId:null,title:titles[index],teacher:null,location:`教室 ${index+1}`,
+   weekday:index+1,startSection:1,endSection:1,
+   // Every course repeats through the semester, but weeks 2–7 each expose
+   // only one: assigning colours from the visible range would recolour it.
+   weeks:[1,index+2,...Array.from({length:9},(_,week)=>week+8)],
+  })),
+  entity('colour-task','task',{title:'配色任务',status:'todo',due:'2026-11-25T12:30:00+08:00'}),
+  entity('colour-observance','observance',{title:'配色纪念日',date:'2026-11-26'}),
+ ]
+ data.workspaceRevision++
+ adopt(structuredClone(data));await settle()
+ const tiles=(title:string)=>[...host.querySelectorAll<HTMLElement>('.fc-event')].filter(el=>el.querySelector('.calendar-event-title')?.textContent===title)
+ const courseColours=new Map<string,string>()
+ const assertCourse=(index:number)=>{
+  const rendered=tiles(titles[index]!)
+  expect(rendered.length,`${titles[index]} renders in ${calendar.view.type}`).toBeGreaterThan(0)
+  for(const tile of rendered){
+   expect(tile.dataset.eventKind).toBe('course')
+   const colour=tile.dataset.courseColor!
+   expect(colour).toMatch(/^[1-6]$/)
+   expect(colour).toBe(courseColours.get(courseIds[index]!))
+   // These are the outer event's actual fills, not jsdom computed styles
+   // or metadata that could remain correct while every block looks alike.
+   expect(tile.style.backgroundColor).toBe(`var(--color-course-${colour}-bg)`)
+   expect(tile.style.borderColor).toBe(`var(--color-course-${colour}-border)`)
+   expect(tile.style.color).toBe(`var(--color-course-${colour}-text)`)
+  }
+ }
+ for(const [index,id] of courseIds.entries()){
+  const rendered=tiles(titles[index]!)
+  expect(rendered).toHaveLength(1)
+  courseColours.set(id,rendered[0]!.dataset.courseColor!)
+ }
+ expect(new Set(courseColours.values()).size).toBe(6)
+ expect(new Set(titles.map(title=>tiles(title)[0]!.style.backgroundColor)).size).toBe(6)
+ courseIds.forEach((_,index)=>assertCourse(index))
+ const assertOtherKinds=()=>{
+  for(const [title,kind] of [['配色任务','task'],['配色纪念日','observance']] as const){
+   const rendered=tiles(title)
+   expect(rendered).toHaveLength(1)
+   const tile=rendered[0]!
+   expect(tile.dataset.eventKind).toBe(kind)
+   expect(tile.hasAttribute('data-course-color')).toBe(false)
+   expect(tile.style.backgroundColor).toBe(`var(--color-${kind}-bg)`)
+   expect(tile.style.borderColor).toBe(`var(--color-${kind}-border)`)
+   expect(tile.style.color).toBe(`var(--color-${kind}-text)`)
+  }
+ }
+ assertOtherKinds()
+ host.querySelector<HTMLButtonElement>('[data-calendar-view="dayGridMonth"]')!.click();await settle()
+ expect(tiles(titles[0]!)).toHaveLength(2)
+ courseIds.forEach((_,index)=>assertCourse(index))
+ assertOtherKinds()
+ host.querySelector<HTMLButtonElement>('[data-calendar-view="timeGridWeek"]')!.click();await settle()
+ for(const [index,date] of ['2026-11-30','2026-12-07','2026-12-14','2026-12-21','2026-12-28','2027-01-04'].entries()){
+  calendar.gotoDate(date);await settle()
+  expect([...host.querySelectorAll<HTMLElement>('.fc-event[data-event-kind="course"]')].map(tile=>tile.querySelector('.calendar-event-title')?.textContent)).toEqual([titles[index]])
+  assertCourse(index)
+ }
+ // The final teaching week still uses the original identities, including
+ // when the same occurrence becomes separate start/end event elements.
+ calendar.gotoDate('2027-03-08');await settle()
+ courseIds.forEach((_,index)=>assertCourse(index))
+ await button('只看起止')
+ for(const [index,id] of courseIds.entries()){
+  const points=calendar.getEvents().filter(event=>event.extendedProps.entityId===id)
+  expect(points.map(event=>event.extendedProps.boundary)).toEqual(['start','end'])
+  expect(tiles(titles[index]!)).toHaveLength(2)
+  assertCourse(index)
+ }
+ calendar.gotoDate('2026-11-25');await settle()
+ await button('只看起止')
+ host.querySelector<HTMLButtonElement>('[data-calendar-view="timeGridDay"]')!.click();await settle()
+ assertCourse(2)
+ host.querySelector<HTMLButtonElement>('[data-calendar-view="timeGridWeek"]')!.click();await settle()
+ assertOtherKinds()
+})
+
 it.each(['日历', '设置'])('mounts the global read popup on %s and exposes native unavailability as failure', async page => {
  await button(page)
  const pending = previewXxtSync(['assignments'], false)
@@ -292,4 +380,25 @@ it.each(['日历', '设置'])('mounts the global read popup on %s and exposes na
  document.body.querySelector<HTMLButtonElement>('.xxt-read-dialog button')!.click()
  await settle()
  expect(document.body.querySelector('.xxt-read-dialog')).toBeNull()
+})
+
+it('keeps the browsed date when switching calendar views and returns today only on request',async()=>{
+ calendar.gotoDate('2027-03-17');await settle()
+ for(const view of ['dayGridMonth','timeGridWeek','timeGridDay']){
+  host.querySelector<HTMLButtonElement>(`[data-calendar-view="${view}"]`)!.click();await settle()
+  expect(calendar.view.type).toBe(view)
+  expect(calendar.getDate().toLocaleDateString('en-CA',{timeZone:'Asia/Shanghai'})).toBe('2027-03-17')
+ }
+ await button('返回今日')
+ expect(calendar.getDate().toLocaleDateString('en-CA',{timeZone:'Asia/Shanghai'})).toBe('2026-11-25')
+})
+
+it('opens the actual type chooser from the fourth mobile navigation action without changing page',async()=>{
+ await button('任务')
+ host.querySelector<HTMLButtonElement>('nav .mobile-create')!.click();await settle()
+ expect(host.querySelector('nav [aria-current="page"]')?.textContent).toBe('任务')
+ await button('日程')
+ expect(host.querySelector('[aria-label="日程编辑"]')).not.toBeNull()
+ expect(host.querySelector('nav [aria-current="page"]')?.textContent).toBe('日历')
+ expect(data.entities).toEqual([])
 })

@@ -1,3 +1,4 @@
+import { t } from '../../i18n'
 import { reactive, readonly } from 'vue'
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { getVersion } from '@tauri-apps/api/app'
@@ -85,7 +86,7 @@ export function createUpdateController(deps: UpdateDependencies = defaults) {
     const token = generation
     refreshing = (async () => {
       try { const snapshot = await deps.androidStatus(); if (token === generation) applyAndroid(snapshot) }
-      catch (error) { if (token === generation && !disposed) { stopPolling(); state.error = `无法读取更新状态，请重试：${message(error)}` } }
+      catch (error) { if (token === generation && !disposed) { stopPolling(); state.error = t('updates.errors.status', { error: message(error) }) } }
     })().finally(() => { refreshing = undefined })
     return refreshing
   }
@@ -102,7 +103,7 @@ export function createUpdateController(deps: UpdateDependencies = defaults) {
         if (state.platform === 'android') applyAndroid(await deps.androidStatus())
         state.initialized = true
       } catch (error) {
-        state.status = 'error'; state.error = `无法读取应用更新信息：${message(error)}`
+        state.status = 'error'; state.error = t('updates.errors.initialize', { error: message(error) })
         initialization = undefined
       }
     })()
@@ -131,7 +132,7 @@ export function createUpdateController(deps: UpdateDependencies = defaults) {
         state.status = next ? 'available' : 'current'
         if (previous && previous !== next) void previous.close().catch(() => {})
       } catch (error) {
-        state.status = 'error'; state.error = `检查更新失败，请重试：${message(error)}`
+        state.status = 'error'; state.error = t('updates.errors.check', { error: message(error) })
       }
     })().finally(() => { checking = undefined })
     return checking
@@ -161,7 +162,7 @@ export function createUpdateController(deps: UpdateDependencies = defaults) {
           if (token === generation) token = ++generation
           if (token === generation) applyAndroid(snapshot)
         } catch (error) {
-          if (token === generation && !disposed) { stopPolling(); state.status = 'error'; state.error = `下载、校验或安装失败；未确认安装成功，可重试：${message(error)}` }
+          if (token === generation && !disposed) { stopPolling(); state.status = 'error'; state.error = t('updates.errors.install', { error: message(error) }) }
         }
       })().finally(() => { installing = undefined })
       return installing
@@ -178,7 +179,7 @@ export function createUpdateController(deps: UpdateDependencies = defaults) {
         })
         state.status = 'installing'
       } catch (error) {
-        state.status = 'error'; state.error = `下载、校验或安装失败；未确认安装成功，可重试：${message(error)}`
+        state.status = 'error'; state.error = t('updates.errors.install', { error: message(error) })
       }
     })().finally(() => { installing = undefined })
     return installing
@@ -191,22 +192,22 @@ export function createUpdateController(deps: UpdateDependencies = defaults) {
   }
   function setAutoCheck(value: boolean) {
     state.autoCheck = value; state.preferenceError = ''
-    try { deps.writePreference(String(value)) } catch { state.preferenceError = '无法保存自动检查偏好，下次启动可能恢复默认值。' }
+    try { deps.writePreference(String(value)) } catch { state.preferenceError = t('updates.errors.preference') }
   }
   async function cancel() {
     if (disposed || state.platform !== 'android' || !updateId || !['downloading', 'verifying'].includes(state.status)) return
     generation++; stopPolling()
     try { applyAndroid(await deps.cancelAndroid(updateId)) }
-    catch (error) { state.error = `取消失败，请重试：${message(error)}`; void refresh() }
+    catch (error) { state.error = t('updates.errors.cancel', { error: message(error) }); void refresh() }
   }
   async function openInstallSettings() {
     if (disposed || state.platform !== 'android' || state.status !== 'permission-required') return
-    try { await deps.openInstallSettings() } catch (error) { state.error = `无法打开安装权限设置：${message(error)}` }
+    try { await deps.openInstallSettings() } catch (error) { state.error = t('updates.errors.permission-settings', { error: message(error) }) }
   }
   async function openRelease() {
     await initialize()
     if (state.platform !== 'android' && state.platform !== 'windows-portable') return
-    try { await deps.openRelease(); state.error = '' } catch (error) { state.error = `无法打开发布页，请重试：${message(error)}` }
+    try { await deps.openRelease(); state.error = '' } catch (error) { state.error = t('updates.errors.release-page', { error: message(error) }) }
   }
   return { state: readonly(state), initialize, start, check, install, cancel, refresh, dispose, openInstallSettings, setAutoCheck, openRelease }
 }

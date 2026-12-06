@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { detectSchoolProtocol, normalizeSchoolProtocol } from './system-adapters'
 import { readSchoolTable } from './index'
+import { t } from '../../i18n'
 
 const urp = { dateList: [{ selectCourseList: [{ courseName: '数学', attendClassTeacher: '张老师', timeAndPlaceList: [{ classDay: 2, classSessions: 3, continuingSession: 2, classWeek: '10101', campusName: '东区', teachingBuildingName: '一楼', classroomName: '201' }] }] }] }
 const zf = { kbList: [{ kcm: '数学', xm: '张老师', xqj: '2', jcs: '3-4,6-7', zcd: '1-5周(单)', cdmc: '201' }] }
@@ -24,7 +25,7 @@ describe('verified protocol-family schemas', () => {
   it('supports complete Qiangzhi mobile response collections, not current-week snapshots', () => {
     const response = { data: [{ courses: [{ courseName: '数学', teacherName: '张老师', classroomNub: '201', classTime: '20304', classWeek: '1-3,5' }] }] }
     expect(normalizeSchoolProtocol({ weeks: [response, response] }).rows).toEqual([['数学', '2', '3', '4', '1,2,3,5', '张老师', '201']])
-    expect(normalizeSchoolProtocol(response).errors[0]?.message).toContain('仅包含一周')
+    expect(normalizeSchoolProtocol(response).errors[0]?.message).toContain(t('import.system.qiangzhi-incomplete'))
   })
   it('rejects all rows when any schedule is malformed, without silent partial import', () => {
     const result = normalizeSchoolProtocol({ kbList: [...zf.kbList, { ...zf.kbList[0], jcs: '未知' }] })

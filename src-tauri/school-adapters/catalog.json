@@ -1,5 +1,5 @@
 {
-  "revision": "462690b3dd7698118841a89f8e524528e9a8b67c",
+  "revision": "30a1a156cb7bc26d2693da5a4c89150ac48ef892",
   "schools": [
     {
       "id": "zhengfang_jiaowu",
@@ -785,6 +785,22 @@
       ]
     },
     {
+      "id": "FZACC",
+      "name": "福州英华职业学院",
+      "initial": "F",
+      "adapters": [
+        {
+          "id": "FZACC_01",
+          "name": "福州英华职业学院",
+          "category": "BACHELOR_AND_ASSOCIATE",
+          "script": "resources/FZACC/fzacc_01.js",
+          "entryUrl": "https://jwxt.fzacc.com/fzyhjw/",
+          "maintainer": "Panda君",
+          "description": "登录教务系统后直接点击“导入”即可，自动识别当前学期；如遇问题请提 issues"
+        }
+      ]
+    },
+    {
       "id": "FOSU",
       "name": "佛山大学",
       "initial": "F",
@@ -1011,9 +1027,9 @@
           "name": "广东药科大学正方教务",
           "category": "BACHELOR_AND_ASSOCIATE",
           "script": "resources/GDPU/gdpu_01.js",
-          "entryUrl": "https://webvpn.gdpu.edu.cn/https/77726476706e69737468656265737421f3f652d220347845300d8db9d6562d/lyuapServer/login?service=https%3A%2F%2Fjwsys.gdpu.edu.cn%2Fsso%2Flyiotlogin",
-          "maintainer": "星河欲转",
-          "description": "广东药科大学适配教务,支持多校区时间,非本校开发者适配如果有误建议提交issues"
+          "entryUrl": "https://cas.gdpu.edu.cn/lyuapServer/login?service=https%3A%2F%2Fjwsys.gdpu.edu.cn%2Fsso%2Flyiotlogin",
+          "maintainer": "morangsu",
+          "description": "GDPU本校维护，登录本科教务系统后停留在任意页面即可导入，支持选择学年学期，自动获取开学日期与作息时间"
         }
       ]
     },
@@ -1770,6 +1786,22 @@
           "entryUrl": "http://jwyd.dlnu.edu.cn/sjd/#/login",
           "maintainer": "ZGxudQ",
           "description": "登录后可选择学期和校区，导入整学期课程、实际课程钟点及可获取的开学日期。"
+        }
+      ]
+    },
+    {
+      "id": "DJTU",
+      "name": "大连交通大学",
+      "initial": "D",
+      "adapters": [
+        {
+          "id": "DJTU_01",
+          "name": "大连交通大学综合教务",
+          "category": "BACHELOR_AND_ASSOCIATE",
+          "script": "resources/DJTU/djtu_01.js",
+          "entryUrl": "http://jw.djtu.edu.cn/academic/common/security/affairLogin.jsp",
+          "maintainer": "LoreHan64",
+          "description": "大连交通大学综合教务管理系统（沙河口、旅顺口两校区作息不同，导入时可选择校区）。登录后点击执行导入，自动读取课程安排与作息时间，也可指定其它学年学期导入。"
         }
       ]
     },
@@ -3546,6 +3578,22 @@
       ]
     },
     {
+      "id": "NYIST",
+      "name": "南阳理工学院",
+      "initial": "N",
+      "adapters": [
+        {
+          "id": "NYIST_01",
+          "name": "南阳理工学院教务系统",
+          "category": "BACHELOR_AND_ASSOCIATE",
+          "script": "resources/NYIST/nyist.js",
+          "entryUrl": "https://cas.nyist.edu.cn/cas/login?service=https%3A%2F%2Fngjw.nyist.edu.cn%2Fadmin%2Fcaslogin",
+          "maintainer": "阿巴怪",
+          "description": "南阳理工学院超星教务(ngjw.nyist.edu.cn)，统一身份认证登录后执行导入\n登录后选学期即可导入，自动读取作息时间与开学日期，支持合并连续节次与单双周"
+        }
+      ]
+    },
+    {
       "id": "NCHU",
       "name": "南昌航空大学",
       "initial": "N",
@@ -3909,9 +3957,9 @@
           "name": "滇西科技师范学院教务系统",
           "category": "BACHELOR_AND_ASSOCIATE",
           "script": "resources/WYNU/wynu.js",
-          "entryUrl": "https://ehall.wynu.edu.cn/jwapp/sys/wdkb/*default/index.do#/xskcb",
+          "entryUrl": "https://ciap.wynu.edu.cn/authserver/login?service=https%3A%2F%2Fehall.wynu.edu.cn%2Flogin%3Fservice%3Dhttps%3A%2F%2Fehall.wynu.edu.cn%2Fnew%2Findex.html",
           "maintainer": "ZGxudQ",
-          "description": "登录后打开「我的课表」，选择学期导入课程、节次作息和可获取的学期设置。"
+          "description": "切换到电脑模式（桌面版）后登录打开「我的课表」，选择学期导入课程、节次作息和可获取的学期设置。"
         }
       ]
     },
@@ -4752,6 +4800,22 @@
           "entryUrl": "https://jwxt.cwnu.edu.cn/student/sso/login?service=https%3A%2F%2Fjwxt.cwnu.edu.cn%2Fstudent%2Ffor-std%2Fcourse-table",
           "maintainer": "Smoggy Ting",
           "description": "打开课程表页面必须先登录信息门户再进入教务系统打开课表，而不能直接打开教务系统。教务系统和信息门户密码不一样"
+        }
+      ]
+    },
+    {
+      "id": "YLNU",
+      "name": "伊犁师范大学",
+      "initial": "Y",
+      "adapters": [
+        {
+          "id": "YLNU_01",
+          "name": "伊犁师范大学强智教务",
+          "category": "BACHELOR_AND_ASSOCIATE",
+          "script": "resources/YLNU/ylnu_01.js",
+          "entryUrl": "https://authserver.ylnu.edu.cn/authserver/login?service=https%3A%2F%2Fjwgl.ylnu.edu.cn%2Fjsxsd%2F",
+          "maintainer": "RunRunxka",
+          "description": "伊犁师范大学强智教务（2020 后版本），支持自动获取学期列表、开学日期与总周数；作息时间在页面可提取时自动导入，否则保留 App 现有设置。"
         }
       ]
     }

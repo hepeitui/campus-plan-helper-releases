@@ -3,9 +3,11 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import type { Workspace } from '../../shared/native'
 import { useWorkspace } from '../../shared/state/workspace'
-import { emptyXxtStatus, XXT_SOURCE_COPY, type XxtCategory, type XxtSyncResult, type XxtAutomationStatus, type XxtAutomationSettings } from './xxt'
+import { emptyXxtStatus, type XxtCategory, type XxtSyncResult, type XxtAutomationStatus, type XxtAutomationSettings } from './xxt'
 import { applyXxtSync, cancelXxtLogin, configureXxtSync, connectXxtSync, disconnectXxtSync, previewXxtSync, xxtNativeAvailable, xxtSyncStatus, xxtAutomationStatus, configureXxtAutomation, setXxtLaunchAtLogin } from './xxt-native'
 import { isXxtReadCancelled } from './xxt-read-progress'
+import { useI18n } from '../../i18n'
+const { t } = useI18n()
 const emit = defineEmits<{ imported: [workspace: Workspace] }>()
 const { workspace } = useWorkspace()
 const available = xxtNativeAvailable()
@@ -20,7 +22,7 @@ const withDefaultReminders = ref(true)
 const automation = ref<XxtAutomationStatus | null>(null)
 const android = /Android/i.test(navigator.userAgent)
 const windows = /Windows/i.test(navigator.userAgent)
-const backgroundLabels = { disabled: '已关闭', scheduled: '已安排（实际时间由系统决定）', running: '正在读取', restricted: '受系统限制', needs_login: '需要重新登录' }
+const backgroundLabels = computed(() => ({ disabled: t('xxt.background-state.disabled'), scheduled: t('xxt.background-state.scheduled'), running: t('xxt.background-state.running'), restricted: t('xxt.background-state.restricted'), needs_login: t('xxt.background-state.needs-login') }))
 const savedNotes = ref<string[]>([])
 const automatic = ref(false)
 const interval = ref(60)
@@ -58,7 +60,7 @@ async function run(action: (current: () => boolean) => Promise<void>) {
   const workspaceId = workspace.value?.workspaceId
   const current = () => !disposed && token === epoch && workspace.value?.workspaceId === workspaceId
   try { await action(current) }
-  catch (error) { if (current()) notice.value = isXxtReadCancelled(error) ? '已取消读取，现有数据保持不变。' : `操作失败，现有数据保持不变：${String(error)}` }
+  catch (error) { if (current()) notice.value = isXxtReadCancelled(error) ? t('xxt.feedback.read-cancelled') : t('xxt.feedback.operation-failed', { error: String(error) }) }
   finally { if (current()) busy.value = false }
 }
 function persisted(result: XxtSyncResult) {
@@ -75,7 +77,7 @@ async function connect(event: Event) {
   const passwordInput = form.elements.namedItem('password') as HTMLInputElement
   const username = accountInput.value.trim()
   const secret = passwordInput.value
-  if (!username || !secret) { loginFeedback.value = { message: '请输入学习通手机号／超星号和密码。', error: true }; return }
+  if (!username || !secret) { loginFeedback.value = { message: t('xxt.feedback.account-required'), error: true }; return }
   account.value = username
   password.value = remember.value ? secret : ''
   passwordInput.value = password.value
@@ -89,10 +91,10 @@ async function connect(event: Event) {
         if (!current()) return
         status.value = value; invalidate()
         loginFeedback.value = value.connected
-          ? { message: '登录成功，账号已验证并连接。可选择范围后读取并加入。', error: false }
-          : { message: `登录未连接账号：${value.lastError || '未获得有效会话，请检查账号状态后重试。'}`, error: true }
+          ? { message: t('xxt.feedback.login-success'), error: false }
+          : { message: t('xxt.feedback.login-not-connected', { error: value.lastError || t('xxt.feedback.invalid-session') }), error: true }
       } catch (error) {
-        if (current()) loginFeedback.value = { message: `本次登录失败：${String(error)}。${status.value.connected ? '原有账号连接状态保留，本次登录未成功。' : '尚未连接账号。'}`, error: true }
+        if (current()) loginFeedback.value = { message: t('xxt.feedback.login-error', { error: String(error), connection: status.value.connected ? t('xxt.feedback.previous-connection-kept') : t('xxt.disconnected') }), error: true }
       }
     })
   } finally { if (token === epoch) { if (!remember.value) password.value = ''; loggingIn.value = false } }
@@ -103,9 +105,9 @@ async function cancelLogin() {
   revoking.value = true; busy.value = true
   try {
     await cancelXxtLogin()
-    if (!disposed && token === epoch) loginFeedback.value = { message: '已取消登录，现有账号与任务保持不变。', error: false }
+    if (!disposed && token === epoch) loginFeedback.value = { message: t('xxt.feedback.login-cancelled'), error: false }
   } catch {
-    if (!disposed && token === epoch) loginFeedback.value = { message: '取消登录未完成，请刷新账号状态后重试。', error: true }
+    if (!disposed && token === epoch) loginFeedback.value = { message: t('xxt.feedback.cancel-login-failed'), error: true }
   } finally { if (!disposed) { revoking.value = false; busy.value = false } }
 }
 async function read() {
@@ -122,12 +124,12 @@ async function read() {
     const before = new Map(workspace.value!.entities.filter(entity => entity.kind === 'task').map(entity => [entity.id, { revision: entity.revision, deleted: entity.versions.every(version => version.deleted) }]))
     const currentRead = () => current() && version === readVersion && workspace.value?.workspaceId === workspaceId && workspace.value?.workspaceRevision === revision && selected.join(',') === categories.value.join(',') && reminders === withDefaultReminders.value
     let applying = false
-    readFeedback.value = { message: '正在读取…尚未保存，请稍候。', error: false }
+    readFeedback.value = { message: t('xxt.feedback.reading-unsaved'), error: false }
     try {
       const value = await previewXxtSync(selected, reminders)
       if (!currentRead()) return
       applying = true
-      readFeedback.value = { message: '读取完成，正在加入当前工作区…', error: false }
+      readFeedback.value = { message: t('xxt.feedback.joining'), error: false }
       const result = await applyXxtSync(value.preview.previewId, enableAutomatic, minutes)
       if (!currentRead()) return
       let added = 0; let updated = 0; let deleted = 0
@@ -142,12 +144,12 @@ async function read() {
         }
       }
       if (!persisted(result) || !current()) return
-      savedNotes.value = [...(value.notes ?? []), ...value.items.filter(item => item.category === 'exams' && !item.start).map(item => `${item.title}：开考时间未确认，未安排考试提醒。`)]
-      readFeedback.value = { message: `已加入当前工作区：新增 ${added} 个任务，更新 ${updated} 个任务，删除 ${deleted} 个任务。${result.status.lastError ? `保存后警告：${result.status.lastError}` : result.status.enabled ? '已授权定期同步所选范围。' : '定期同步未启用。'}`, error: !!result.status.lastError }
+      savedNotes.value = [...(value.notes ?? []), ...value.items.filter(item => item.category === 'exams' && !item.start).map(item => t('xxt.feedback.exam-time-unknown', { title: item.title }))]
+      readFeedback.value = { message: t('xxt.feedback.joined', { added, updated, deleted, status: result.status.lastError ? t('xxt.feedback.saved-warning', { error: result.status.lastError }) : result.status.enabled ? t('xxt.feedback.automatic-authorized') : t('xxt.feedback.automatic-not-enabled') }), error: !!result.status.lastError }
     } catch (error) {
       if (currentRead()) readFeedback.value = isXxtReadCancelled(error)
-        ? { message: '已取消读取，未保存来源内容。', error: false }
-        : { message: `${applying ? '加入失败' : status.value.connected ? '账号已连接，但读取失败' : '读取失败，当前账号未连接'}，未保存来源内容：${String(error)}`, error: true }
+        ? { message: t('xxt.feedback.read-cancelled-unsaved'), error: false }
+        : { message: t('xxt.feedback.read-error', { stage: applying ? t('xxt.feedback.join-failed') : status.value.connected ? t('xxt.feedback.connected-read-failed') : t('xxt.feedback.disconnected-read-failed'), error: String(error) }), error: true }
     }
   })
 }
@@ -156,7 +158,7 @@ async function configure(enabled: boolean) {
     const value = await configureXxtSync(enabled, interval.value)
     if (!current()) return
     status.value = value
-    notice.value = enabled ? '定期同步设置已保存。' : '定期同步已停用；已保存的数据保持不变。'
+    notice.value = enabled ? t('xxt.feedback.automatic-saved') : t('xxt.feedback.automatic-stopped')
   })
 }
 async function disconnect() {
@@ -167,17 +169,17 @@ async function disconnect() {
   if (!remember.value) password.value = ''
   activeRefresh = undefined; refreshPending.value = false; refreshFeedback.value = null
   notice.value = ''
-  loginFeedback.value = { message: '正在断开账号并取消读取…', error: false }
+  loginFeedback.value = { message: t('xxt.feedback.disconnecting'), error: false }
   try {
     const value = await disconnectXxtSync()
     if (disposed || token !== epoch) return
     status.value = value
     if (!value.connected) { account.value = ''; password.value = '' }
     loginFeedback.value = value.connected
-      ? { message: '断开后账号仍显示已连接，请刷新账号状态后重试。', error: true }
-      : { message: '已断开并取消读取，已清除本机登录信息（账号密码与会话）；已导入任务保留。', error: false }
+      ? { message: t('xxt.feedback.still-connected'), error: true }
+      : { message: t('xxt.feedback.disconnected'), error: false }
   } catch (error) {
-    if (!disposed && token === epoch) loginFeedback.value = { message: `断开账号失败，请刷新账号状态后重试：${String(error)}`, error: true }
+    if (!disposed && token === epoch) loginFeedback.value = { message: t('xxt.feedback.disconnect-failed', { error: String(error) }), error: true }
   } finally {
     if (!disposed) {
       revoking.value = false; busy.value = false
@@ -203,11 +205,11 @@ async function reloadStatus(manual = false) {
     const local = await xxtAutomationStatus(workspaceId)
     if (!current()) return
     automation.value = local
-    if (manual) refreshFeedback.value = { message: '已刷新本机账号状态；未重新登录，也未联网验证会话。', error: false }
+    if (manual) refreshFeedback.value = { message: t('xxt.feedback.account-refreshed'), error: false }
   } catch (error) {
     if (current()) {
-      if (manual) refreshFeedback.value = { message: `刷新本机账号状态失败；未重新登录或联网验证：${String(error)}`, error: true }
-      else notice.value = `刷新本机账号状态失败：${String(error)}`
+      if (manual) refreshFeedback.value = { message: t('xxt.feedback.manual-refresh-failed', { error: String(error) }), error: true }
+      else notice.value = t('xxt.feedback.refresh-failed', { error: String(error) })
     }
   } finally {
     if (activeRefresh === request) { activeRefresh = undefined; refreshPending.value = false }
@@ -219,7 +221,7 @@ async function configureAutomation(key: keyof XxtAutomationSettings, event: Even
   await run(async current => {
     if (!automation.value || !workspaceId) return
     if (key === 'backgroundEnabled' && enabled && (!status.value.enabled || !status.value.categories.length || !status.value.connected || !status.value.remembered)) {
-      notice.value = '请先记住登录、加入并授权定期同步范围，再启用后台读取；后台读取不会替你保存会话。'
+      notice.value = t('xxt.feedback.background-prerequisites')
       return
     }
     const value = await configureXxtAutomation({ [key]: enabled }, workspaceId)
@@ -245,7 +247,7 @@ onMounted(() => {
     const value = event.payload
     if (!disposed && !revoking.value && workspace.value?.workspaceId === value.workspace.workspaceId && value.workspace.workspaceRevision >= workspace.value.workspaceRevision) status.value = value.status
   }).then(stop => { if (disposed) stop(); else unlisten = stop }).catch(error => {
-    if (!disposed) notice.value = `无法接收后台同步状态，请手动刷新状态：${String(error)}`
+    if (!disposed) notice.value = t('xxt.feedback.listener-unavailable', { error: String(error) })
   })
 })
 onBeforeUnmount(() => { document.removeEventListener('visibilitychange', resume); window.removeEventListener('focus', resume); account.value = ''; password.value = ''; if (loggingIn.value) void cancelXxtLogin().catch(() => {}); disposed = true; ++epoch; unlisten?.() })
@@ -253,69 +255,134 @@ onBeforeUnmount(() => { document.removeEventListener('visibilitychange', resume)
 
 <template>
   <section class="xxt-source" aria-labelledby="xxt-source-title">
-    <h3 id="xxt-source-title">{{ XXT_SOURCE_COPY.name }}</h3>
-    <p>{{ XXT_SOURCE_COPY.status }}。{{ XXT_SOURCE_COPY.limitations }}</p>
-    <p v-if="!available" role="status">请通过原生应用连接学习通。浏览器无法登录或读取本机来源；外部浏览器登录不会连接本应用。</p>
+    <header class="source-header">
+      <h3 id="xxt-source-title">{{ t('xxt.title') }}</h3>
+      <p>{{ t('xxt.description') }}</p>
+    </header>
+    <p v-if="!available" class="feedback" role="status">{{ t('xxt.native-required') }}</p>
     <template v-else>
-      <h4>本人账号登录</h4>
-      <p role="status">{{ status.connected ? `已连接：${status.accountLabel || '学习通账号'}` : '尚未连接账号' }} · {{ status.enabled ? '定期同步已启用' : '定期同步未启用' }}</p>
-      <p>最近同步成功保存：{{ status.lastSuccess || '尚无' }}</p>
-      <p>本机登录信息：{{ status.credentialsSaved ? '已加密保存账号密码，可在会话过期时自动续登' : status.remembered ? '仅已保存会话；没有可自动续登的账号密码，过期后需重新登录' : '未保存账号密码；退出应用后需重新登录' }}</p>
-      <p v-if="status.lastError" role="alert">最近同步错误：{{ status.lastError }}</p>
-      <form @submit.prevent="connect">
-        <label>学习通手机号／超星号<input v-model="account" name="account" autocomplete="username" :disabled="busy" required></label>
-        <p class="muted">请输入学习通手机号或超星号，不是教务学号。</p>
-        <label>学习通密码<input v-model="password" name="password" type="password" autocomplete="current-password" :disabled="busy" required></label>
-        <label class="check"><input v-model="remember" type="checkbox" :disabled="busy">记住登录，在本机加密保存账号密码以自动续登</label>
-        <p class="muted">仅向学习通官方 HTTPS 发送登录信息。记住登录使用 Windows DPAPI／Android Keystore 在本机加密保存账号密码；不记住则仅本次进程保留。登录不会自动授权读取范围、开启定期同步或后台运行。验证码或风险验证会停止登录，不绕过验证。</p>
-        <div class="actions">
-          <button type="submit" :disabled="busy">{{ loggingIn ? '正在登录…' : '登录并连接' }}</button>
-          <button v-if="loggingIn" type="button" :disabled="revoking" @click="cancelLogin">取消登录</button>
-          <button type="button" :disabled="busy || refreshPending" @click="reloadStatus(true)">{{ refreshPending ? '正在刷新账号状态…' : '刷新账号状态' }}</button>
+      <section class="source-section" aria-labelledby="xxt-login-title">
+        <h4 id="xxt-login-title">{{ t('xxt.login-title') }}</h4>
+        <div class="account-status">
+          <p role="status">{{ status.connected ? t('xxt.connected', { account: status.accountLabel || t('xxt.account') }) : t('xxt.disconnected') }}</p>
+          <p>{{ t(status.enabled ? 'xxt.automatic-enabled' : 'xxt.automatic-disabled') }}</p>
+          <p>{{ t('xxt.last-success', { time: status.lastSuccess || t('common.none-yet') }) }}</p>
+          <p>{{ t('xxt.credentials-label', { status: t(status.credentialsSaved ? 'xxt.credentials-saved' : status.remembered ? 'xxt.session-only' : 'xxt.credentials-unsaved') }) }}</p>
         </div>
-        <p v-if="loggingIn" role="status">正在验证学习通账号，请稍候；尚未确认本次登录成功。</p>
-        <p v-else-if="loginFeedback" :role="loginFeedback.error ? 'alert' : 'status'">{{ loginFeedback.message }}</p>
-        <p class="muted">刷新仅查看本机保存的账号与同步状态，不会重新登录或联网验证会话。</p>
-        <p v-if="refreshPending" role="status">正在读取本机账号状态…</p>
-        <p v-else-if="refreshFeedback" :role="refreshFeedback.error ? 'alert' : 'status'">{{ refreshFeedback.message }}</p>
-      </form>
-      <fieldset :disabled="busy || !status.connected">
-        <legend>读取范围</legend>
-        <label class="check"><input v-model="categories" type="checkbox" value="assignments">作业</label>
-        <label class="check"><input v-model="categories" type="checkbox" value="notices">通知</label>
-        <label class="check"><input v-model="categories" type="checkbox" value="exams">考试</label>
-        <label class="check"><input v-model="withDefaultReminders" type="checkbox">为本次及以后获授权新建的作业／考试添加默认提醒</label>
-        <p>提前 3 天、1 天、4 小时、1 小时提醒；点击读取并加入即授权按当前选项保存。预计日期／截止不自动添加来源默认提醒。已有任务的提醒不变（包括空规则），可在任务编辑器设置提前分钟；通知不添加提醒。</p>
-        <label class="check"><input v-model="automatic" type="checkbox">加入后定期自动同步所选范围（后台运行需另行开启）</label>
-        <button type="button" :disabled="busy || !status.connected || !categories.length || !validInterval" @click="read">读取并加入</button>
-        <p v-if="readFeedback" :role="readFeedback.error ? 'alert' : 'status'">{{ readFeedback.message }}</p>
+        <p v-if="status.lastError" class="feedback error" role="alert">{{ t('xxt.last-error', { error: status.lastError }) }}</p>
+        <form @submit.prevent="connect">
+          <div class="login-fields">
+            <div class="field">
+              <label for="xxt-account">{{ t('xxt.account-input') }}</label>
+              <input id="xxt-account" v-model="account" name="account" autocomplete="username" aria-describedby="xxt-account-hint" :disabled="busy" required>
+              <p id="xxt-account-hint" class="hint">{{ t('xxt.account-hint') }}</p>
+            </div>
+            <div class="field">
+              <label for="xxt-password">{{ t('xxt.password-input') }}</label>
+              <input id="xxt-password" v-model="password" name="password" type="password" autocomplete="current-password" aria-describedby="xxt-password-hint" :disabled="busy" required>
+              <p id="xxt-password-hint" class="hint">{{ t('xxt.password-hint') }}</p>
+            </div>
+          </div>
+          <label class="switch-row"><span>{{ t('xxt.remember-description') }}</span><input v-model="remember" role="switch" type="checkbox" :disabled="busy"></label>
+          <div class="actions">
+            <button type="submit" :disabled="busy">{{ t(loggingIn ? 'xxt.logging-in' : 'xxt.login-connect') }}</button>
+            <button v-if="loggingIn" type="button" :disabled="revoking" @click="cancelLogin">{{ t('xxt.cancel-login') }}</button>
+            <button type="button" :disabled="busy || refreshPending" @click="reloadStatus(true)">{{ t(refreshPending ? 'xxt.refreshing-account' : 'xxt.refresh-account') }}</button>
+          </div>
+          <p v-if="loggingIn" class="feedback" role="status">{{ t('xxt.verifying-login') }}</p>
+          <p v-else-if="loginFeedback" class="feedback" :class="{ error: loginFeedback.error }" :role="loginFeedback.error ? 'alert' : 'status'">{{ loginFeedback.message }}</p>
+          <p class="hint">{{ t('xxt.refresh-hint') }}</p>
+          <p v-if="refreshPending" class="feedback" role="status">{{ t('xxt.reading-account') }}</p>
+          <p v-else-if="refreshFeedback" class="feedback" :class="{ error: refreshFeedback.error }" :role="refreshFeedback.error ? 'alert' : 'status'">{{ refreshFeedback.message }}</p>
+        </form>
+      </section>
+      <fieldset class="source-section" :disabled="busy || !status.connected" aria-describedby="xxt-read-authorization">
+        <legend>{{ t('xxt.read-range') }}</legend>
+        <p v-if="!status.connected" class="hint">{{ t('xxt.connect-before-read') }}</p>
+        <div class="scope-options">
+          <label class="check"><input v-model="categories" type="checkbox" value="assignments">{{ t('xxt.read-range-homework') }}</label>
+          <label class="check"><input v-model="categories" type="checkbox" value="exams">{{ t('xxt.read-range-exams') }}</label>
+          <label class="check"><input v-model="categories" type="checkbox" value="notices">{{ t('xxt.read-range-notifications') }}</label>
+        </div>
+        <label class="switch-row"><span>{{ t('xxt.default-reminders') }}</span><input v-model="withDefaultReminders" role="switch" type="checkbox" aria-describedby="xxt-reminders-hint"></label>
+        <details>
+          <summary>{{ t('xxt.reminders-details') }}</summary>
+          <p id="xxt-reminders-hint">{{ t('xxt.default-reminders-hint') }}</p>
+        </details>
+        <label class="switch-row"><span>{{ t('xxt.automatic-after-join') }}</span><input v-model="automatic" role="switch" type="checkbox" aria-describedby="xxt-read-authorization"></label>
+        <p id="xxt-read-authorization" class="hint">{{ t('xxt.read-authorization') }}</p>
+        <div class="actions">
+          <button class="btn-primary" type="button" :disabled="busy || !status.connected || !categories.length || !validInterval" @click="read">{{ t('xxt.read-and-join') }}</button>
+        </div>
+        <p v-if="readFeedback" class="feedback" :class="{ error: readFeedback.error }" :role="readFeedback.error ? 'alert' : 'status'">{{ readFeedback.message }}</p>
       </fieldset>
-      <ul v-if="savedNotes.length" aria-label="来源合并说明"><li v-for="note in savedNotes" :key="note">{{ note }}</li></ul>
-      <h4>自动读取与后台运行</h4>
-      <label>同步间隔（分钟，30–1440）<input v-model.number="interval" type="number" min="30" max="1440" step="1" :disabled="busy"></label>
-      <p v-if="!validInterval" role="alert">请输入 30–1440 之间的整数分钟。</p>
-      <div v-if="status.connected" class="actions">
-        <button v-if="status.enabled" type="button" :disabled="busy || !validInterval" @click="configure(true)">保存同步间隔</button>
-        <button v-if="status.enabled" type="button" :disabled="busy" @click="configure(false)">停用定期同步</button>
-        <button v-else-if="status.categories.length" type="button" :disabled="busy || !validInterval" @click="configure(true)">启用定期同步（使用已保存范围）</button>
-        <button type="button" :disabled="revoking" @click="disconnect">{{ busy ? '断开账号并取消读取' : '断开账号并清除本机登录信息' }}</button>
+      <ul v-if="savedNotes.length" class="merge-notes" :aria-label="t('xxt.merge-notes-label')"><li v-for="note in savedNotes" :key="note">{{ note }}</li></ul>
+      <section class="source-section" aria-labelledby="xxt-automation-title">
+        <h4 id="xxt-automation-title">{{ t('xxt.automation-title') }}</h4>
+        <div class="field interval-field">
+          <label for="xxt-interval">{{ t('xxt.interval-input') }}</label>
+          <input id="xxt-interval" v-model.number="interval" type="number" min="30" max="1440" step="1" :disabled="busy" :aria-invalid="!validInterval" :aria-describedby="!validInterval ? 'xxt-interval-error' : undefined">
+        </div>
+        <p v-if="!validInterval" id="xxt-interval-error" class="feedback error" role="alert">{{ t('xxt.invalid-interval') }}</p>
+        <div v-if="status.connected" class="actions">
+          <button v-if="status.enabled" type="button" :disabled="busy || !validInterval" @click="configure(true)">{{ t('xxt.save-interval') }}</button>
+          <button v-if="status.enabled" type="button" :disabled="busy" @click="configure(false)">{{ t('xxt.disable-automatic') }}</button>
+          <button v-else-if="status.categories.length" type="button" :disabled="busy || !validInterval" @click="configure(true)">{{ t('xxt.enable-automatic') }}</button>
+        </div>
+        <template v-if="automation">
+          <label class="switch-row"><span>{{ t('xxt.background-enable') }}</span><input type="checkbox" role="switch" :checked="automation.settings.backgroundEnabled" :disabled="busy" aria-describedby="xxt-background-hint" @change="configureAutomation('backgroundEnabled', $event)"></label>
+          <p class="hint">{{ t('xxt.background-status', { status: backgroundLabels[automation.backgroundState], last: automation.lastRunAt || t('common.none-yet'), next: automation.nextRunAt || t('common.none-yet') }) }}</p>
+          <p id="xxt-background-hint" class="hint">{{ t('xxt.background-hint') }}</p>
+          <p class="hint">{{ t(android ? 'xxt.android-background-hint' : 'xxt.desktop-background-hint') }}</p>
+          <label v-if="windows" class="switch-row"><span>{{ t('xxt.launch-at-login') }}</span><input type="checkbox" role="switch" :checked="automation.launchAtLogin" :disabled="busy" @change="launch($event)"></label>
+          <p v-if="automation.lastError" class="feedback error" role="alert">{{ t('xxt.automation-error', { error: automation.lastError }) }}</p>
+        </template>
+      </section>
+      <div v-if="status.connected" class="actions disconnect-actions">
+        <button class="btn-danger" type="button" :disabled="revoking" @click="disconnect">{{ t(busy ? 'xxt.disconnect-cancel' : 'xxt.disconnect-clear') }}</button>
       </div>
-      <template v-if="automation">
-        <label class="check"><input type="checkbox" :checked="automation.settings.backgroundEnabled" :disabled="busy" @change="configureAutomation('backgroundEnabled', $event)">关闭界面后后台运行</label>
-        <p>后台状态：{{ backgroundLabels[automation.backgroundState] }}。最近运行：{{ automation.lastRunAt || '尚无' }}；下次目标时间：{{ automation.nextRunAt || '尚无' }}（不是执行承诺）。</p>
-        <p>后台读取需要已确认保存范围、启用自动同步并记住登录，会消耗电量与流量。关闭后台仅停止网络读取，不删除任务、会话或提醒规则。</p>
-        <p v-if="android">系统可能延迟后台工作；强行停止应用后无法自动恢复，请重新打开。关闭后台不影响已安排的离线本地提醒。</p>
-        <p v-else>后台开启时关闭主窗留在托盘；这仅控制学习通后台读取。本机提醒请到“本机提醒”设置。</p>
-        <label v-if="windows" class="check"><input type="checkbox" :checked="automation.launchAtLogin" :disabled="busy" @change="launch($event)">Windows 登录时启动学程</label>
-        <p v-if="automation.lastError" role="alert">后台／提醒状态：{{ automation.lastError }}</p>
-      </template>
     </template>
-    <p v-if="busy && !loggingIn" role="status">正在处理，请稍候…</p>
-    <p v-if="notice" role="status">{{ notice }}</p>
+    <details class="privacy-details">
+      <summary>{{ t('xxt.privacy-details') }}</summary>
+      <p>{{ t('xxt.limitations') }}</p>
+      <p>{{ t('xxt.login-privacy') }}</p>
+    </details>
+    <p v-if="busy && !loggingIn" class="feedback" role="status">{{ t('common.processing') }}</p>
+    <p v-if="notice" class="feedback" role="status">{{ notice }}</p>
   </section>
 </template>
 
 <style scoped>
-form{display:grid;gap:12px}
-.xxt-source{display:grid;gap:12px;min-width:0;padding:16px;border:1px solid var(--line,#d9dee7);background:var(--ground,#f7f8fa)}h3,h4,p{margin:0}p{overflow-wrap:anywhere}.muted{color:var(--muted,#687385)}.actions{display:flex;flex-wrap:wrap;gap:8px}label{display:grid;gap:6px}.check{display:flex;align-items:center;gap:8px}.check input{width:auto}input{box-sizing:border-box;width:100%;min-width:0;font:inherit}button,input{min-height:44px}fieldset{display:flex;flex-wrap:wrap;gap:12px;align-items:center;min-width:0}button:focus-visible,input:focus-visible{outline:2px solid currentColor;outline-offset:3px}@media(max-width:640px){.actions{display:grid}.actions button{width:100%}}
+.xxt-source{display:grid;gap:var(--space-2xl);min-width:0;color:var(--color-text-primary)}
+.source-header,.source-section,form,.field{display:grid;gap:var(--space-md);min-width:0}
+.source-header{gap:var(--space-sm)}
+h3,h4,p,ul{margin:0}h3{font-size:var(--font-size-section)}h4,legend{font-size:var(--font-size-subheading);font-weight:var(--font-weight-semibold)}
+p,span,label,li{overflow-wrap:anywhere}.hint{color:var(--color-text-secondary);font-size:var(--font-size-note)}
+.source-section{padding:var(--space-lg);background:var(--color-background);border:0;border-radius:var(--radius-md)}
+.account-status{display:grid;gap:var(--space-xs)}
+.login-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-lg)}
+.field{gap:var(--space-sm)}.field>label{font-weight:var(--font-weight-medium)}
+.actions,.scope-options{display:flex;flex-wrap:wrap;gap:var(--space-sm)}
+.actions>button{max-width:100%;white-space:normal}
+input{box-sizing:border-box;min-width:0;font:inherit}
+.field>input{width:100%}.interval-field{max-width:var(--width-school-controls)}
+.check{display:flex;align-items:center;gap:var(--space-sm);min-height:var(--height-md)}
+.check input{flex:none}
+.switch-row{display:flex;align-items:center;justify-content:space-between;gap:var(--space-lg);min-height:var(--height-lg);cursor:pointer}
+.switch-row span{flex:1;min-width:0}
+.switch-row input{appearance:none;flex:none;width:var(--height-lg);height:var(--space-2xl);min-height:0;margin:0;padding:var(--space-2xs);border:var(--border-width) solid var(--color-control-border);border-radius:var(--radius-lg);background:var(--color-active);cursor:pointer}
+.switch-row input::before{content:"";display:block;width:var(--space-lg);height:var(--space-lg);border-radius:var(--radius-md);background:var(--color-text-secondary);transition:transform var(--transition-fast)}
+.switch-row input:checked{background:var(--color-text-secondary);border-color:var(--color-text-secondary)}
+.switch-row input:checked::before{background:var(--color-surface);transform:translateX(var(--space-xl))}
+.switch-row input:disabled{cursor:not-allowed;opacity:1;background:var(--color-divider);border-style:dashed}
+.switch-row input:disabled:checked::before{background:var(--color-text-primary)}
+.feedback{padding:var(--space-md);border-radius:var(--radius-md);background:var(--color-active);color:var(--color-text-primary)}
+.feedback.error{background:var(--color-danger-background);border-inline-start:var(--focus-width) solid var(--color-danger)}
+.merge-notes{padding-inline-start:var(--space-xl)}
+details{min-width:0}summary{min-height:var(--height-md);align-content:center;cursor:pointer;font-weight:var(--font-weight-medium)}
+details p{margin-top:var(--space-sm);color:var(--color-text-secondary);font-size:var(--font-size-note)}
+.privacy-details{border-top:var(--border-width) solid var(--color-divider);padding-top:var(--space-sm)}
+button:focus-visible,input:focus-visible,summary:focus-visible{outline:var(--focus-width) solid var(--color-focus);outline-offset:var(--focus-offset)}
+@media(max-width:640px){.login-fields{grid-template-columns:minmax(0,1fr)}.actions{display:grid;grid-template-columns:minmax(0,1fr)}.actions button{width:100%;min-height:var(--height-lg)}.field>input,summary{min-height:var(--height-lg)}.source-section{padding:var(--space-md)}.interval-field{max-width:none}.check{min-height:var(--height-lg)}}
+@media(prefers-reduced-motion:reduce){.switch-row input::before{transition:none}}
 </style>

@@ -1,4 +1,5 @@
 import { DateTime } from 'luxon'
+import { t } from '../../i18n'
 import type { Task, TaskOccurrence, TaskStatus } from '../../shared/domain/workspace'
 
 const zone = 'Asia/Shanghai'
@@ -86,7 +87,7 @@ export function tasksForList(tasks: Task[], now: string | number | Date): TaskOc
 
 export function taskStatusPayload(payload: Record<string, unknown>, status: TaskStatus, occurrenceKey?: string): Record<string, unknown> {
   if (!payload.recurrence) return { ...payload, status }
-  if (!occurrenceKey) throw new Error('请选择要修改状态的重复任务')
+  if (!occurrenceKey) throw new Error(t('tasks.select-occurrence'))
   const statuses = payload.occurrenceStatuses
   return { ...payload, occurrenceStatuses: { ...(statuses && typeof statuses === 'object' && !Array.isArray(statuses) ? statuses : {}), [occurrenceKey]: status } }
 }

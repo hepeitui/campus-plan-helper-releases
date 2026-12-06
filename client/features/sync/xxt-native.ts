@@ -1,18 +1,18 @@
+import { t } from '../../i18n'
 import { Channel, invoke, isTauri } from '@tauri-apps/api/core'
 import { beginXxtRead, finishXxtRead, receiveXxtReadProgress, type XxtReadProgress } from './xxt-read-progress'
 import { emptyXxtStatus, type XxtCategory, type XxtPreview, type XxtStatus, type XxtSyncResult, type XxtAutomationSettings, type XxtAutomationStatus } from './xxt'
 
-const nativeRequired = '学习通同步需要原生应用，浏览器无法连接本机来源'
 export const xxtNativeAvailable = () => isTauri()
 function native<T>(command: string, args?: Record<string, unknown>): Promise<T> {
-  if (!xxtNativeAvailable()) return Promise.reject(new Error(nativeRequired))
+  if (!xxtNativeAvailable()) return Promise.reject(new Error(t('xxt.native-sync-required')))
   return invoke<T>(command, args)
 }
 async function readNative<T>(command: string, args: Record<string, unknown> = {}): Promise<T> {
   const operationId = crypto.randomUUID()
   beginXxtRead(operationId, () => native<boolean>('cancel_xxt_read', { operationId }))
   try {
-    if (!xxtNativeAvailable()) throw new Error(nativeRequired)
+    if (!xxtNativeAvailable()) throw new Error(t('xxt.native-sync-required'))
     const onProgress = new Channel<XxtReadProgress>()
     onProgress.onmessage = progress => { if (progress.operationId === operationId) receiveXxtReadProgress(progress) }
     const result = await native<T>(command, { ...args, operationId, onProgress })

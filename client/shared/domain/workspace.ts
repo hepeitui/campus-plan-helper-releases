@@ -1,3 +1,4 @@
+import { t } from '../../i18n'
 import type { Entity, Workspace } from '../native'
 import { expandCourse, shanghaiDate, type Semester, type CoursePattern, type CourseException, type CourseOccurrence } from './academic'
 
@@ -16,8 +17,12 @@ export function activeDueEstimate(task: { due?: unknown; date?: unknown; dueEsti
 export function dueEstimateDetails(task: { due?: unknown; date?: unknown; dueEstimate?: unknown }, includeRemaining = true): string {
   const estimate = activeDueEstimate(task)
   if (!estimate) return ''
-  const unit = { second: '秒', minute: '分钟', hour: '小时', day: '天' }[estimate.precision]
-  return `预计 · 精度：${unit}${includeRemaining ? ` · ${estimate.remaining}` : ''} · ${estimate.basis === 'server' ? '服务器时间' : '本机接收时间'}：${estimate.observedAt}`
+  return t(includeRemaining ? 'estimate.details-remaining' : 'estimate.details', {
+    unit: t(`common.${estimate.precision}`),
+    remaining: estimate.remaining,
+    basis: t(estimate.basis === 'server' ? 'estimate.server-time' : 'estimate.received-time'),
+    observedAt: estimate.observedAt,
+  })
 }
 /** Plain persisted DTOs; planning.ts owns behavior and emits plain IPC commands. */
 export type Task = { id: string; title: string; status: TaskStatus; projectId?: string | null; notes?: string | null; date?: string | null; start?: string | null; due?: string | null; dueEstimate?: DueEstimate | null; location?: string | null; legacyEventType?: string | null; recurrence?: TaskRecurrence | null; occurrenceStatuses?: Record<string, TaskStatus>; reminders?: ReminderRule[]; sourceId?: string | null; sourceStatus?: string | null }
@@ -44,13 +49,13 @@ export function projectWorkspace(workspace: Workspace): WorkspaceProjection {
   const state = new Map<string, 'deleted' | 'conflict' | 'blocked'>()
   for (const entity of [...workspace.entities].sort((a, b) => a.id.localeCompare(b.id))) {
     const first = entity.versions[0]
-    if (!first) { state.set(entity.id, 'blocked'); output.invalid.push({ entity, message: '实体缺少版本' }); continue }
+    if (!first) { state.set(entity.id, 'blocked'); output.invalid.push({ entity, message: t('workspace.missing-version') }); continue }
     const signature = canonical({ deleted: first.deleted, payload: first.payload })
     if (entity.versions.some(version => canonical({ deleted: version.deleted, payload: version.payload }) !== signature)) {
       output.conflicts.push(entity); state.set(entity.id, 'conflict'); continue
     }
     if (first.deleted) { state.set(entity.id, 'deleted'); continue }
-    if (!first.payload) { state.set(entity.id, 'blocked'); output.invalid.push({ entity, message: '实体缺少内容' }); continue }
+    if (!first.payload) { state.set(entity.id, 'blocked'); output.invalid.push({ entity, message: t('workspace.missing-payload') }); continue }
     resolved.set(entity.id, { ...first.payload, id: entity.id })
   }
   const blocked = new Set<string>()

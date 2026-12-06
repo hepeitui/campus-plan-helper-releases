@@ -1,45 +1,241 @@
 <script setup lang="ts">
-import { onBeforeUnmount, ref, watch } from 'vue'
-import { invoke } from '@tauri-apps/api/core'
+import { nextTick, onBeforeUnmount, ref, useId, watch } from 'vue'
+import { invoke, isTauri } from '@tauri-apps/api/core'
+import { useI18n } from '../../i18n'
 import { useWorkspace } from '../../shared/state/workspace'
 import { exportBackup, previewBackup, restoreBackup, recoveryError, type RecoveryPreview } from './file-transfer'
 import type { Workspace } from '../../shared/native'
+
+const { t } = useI18n()
 const { workspace, adopt } = useWorkspace()
-const busy=ref(false),error=ref(''),notice=ref(''),preview=ref<RecoveryPreview>(),confirmed=ref(false)
-const localWorkspaces=ref<string[]>([]),selectedWorkspace=ref('')
-let epoch=0,disposed=false
-function reset(){epoch++;preview.value=undefined;confirmed.value=false}
-watch([()=>workspace.value?.workspaceId,()=>workspace.value?.workspaceRevision],reset,{flush:'sync'})
-onBeforeUnmount(()=>{disposed=true;reset()})
-async function run(action:(token:number)=>Promise<void>){if(busy.value)return;busy.value=true;error.value='';notice.value='';const token=epoch;try{await action(token)}catch(cause){if(!disposed&&token===epoch)error.value=recoveryError(cause)}finally{busy.value=false}}
-const current=(token:number)=>!disposed&&token===epoch
-async function exportFile(){await run(async token=>{const result=await exportBackup();if(current(token))notice.value=result.written?'记录包已写入，不含学习通记录或登录凭据。文件未加密，请妥善保管。':'已取消保存，未写入文件。'})}
-async function openFile(){if(busy.value)return;reset();await run(async token=>{const result=await previewBackup();if(!current(token))return;if(result)preview.value=result;else notice.value='已取消选择文件，现有数据未改变。'})}
-async function restore(){const frozen=preview.value;if(!frozen||!confirmed.value||busy.value)return;await run(async token=>{const result=await restoreBackup(frozen.previewId);if(!current(token))return;preview.value=undefined;confirmed.value=false;adopt(result);notice.value='当前工作区记录已替换，文件中未包含的旧记录及学习通记录已移除。学习通同步已关闭；登录信息保持不变，不会自动登录。'})}
-async function listLocal(){await run(async token=>{const ids=await invoke<string[]>('list_workspaces');if(current(token))localWorkspaces.value=ids})}
-async function switchLocal(){const id=selectedWorkspace.value;if(!id)return;await run(async token=>{const value=await invoke<Workspace>('switch_workspace',{workspaceId:id});if(current(token))adopt(value)})}
+const available = isTauri()
+const id = useId()
+const busy = ref(false), error = ref(''), notice = ref('')
+const preview = ref<RecoveryPreview>(), confirmed = ref(false)
+const exportOpen = ref(false), exportConfirmed = ref(false)
+const exportButton = ref<HTMLButtonElement>(), exportHeading = ref<HTMLElement>()
+const previewHeading = ref<HTMLElement>()
+const localWorkspaces = ref<string[]>([]), selectedWorkspace = ref('')
+let epoch = 0, disposed = false
+
+function reset() {
+  epoch++
+  preview.value = undefined
+  confirmed.value = false
+  exportOpen.value = false
+  exportConfirmed.value = false
+}
+watch([() => workspace.value?.workspaceId, () => workspace.value?.workspaceRevision], reset, { flush: 'sync' })
+onBeforeUnmount(() => { disposed = true; reset() })
+const current = (token: number) => !disposed && token === epoch
+
+async function run(action: (token: number) => Promise<void>) {
+  if (busy.value || !available) return
+  busy.value = true
+  error.value = ''
+  notice.value = ''
+  const token = epoch
+  try { await action(token) }
+  catch (cause) { if (current(token)) error.value = recoveryError(cause) }
+  finally { busy.value = false }
+}
+async function requestExport() {
+  if (busy.value || !available) return
+  exportConfirmed.value = false
+  exportOpen.value = true
+  await nextTick()
+  exportHeading.value?.focus()
+}
+async function cancelExport() {
+  exportOpen.value = false
+  exportConfirmed.value = false
+  await nextTick()
+  exportButton.value?.focus()
+}
+async function exportFile() {
+  if (!exportOpen.value || !exportConfirmed.value) return
+  await run(async token => {
+    const result = await exportBackup()
+    if (!current(token)) return
+    notice.value = t(result.written ? 'migration.exported' : 'migration.export-cancelled')
+    await cancelExport()
+  })
+}
+async function openFile() {
+  if (busy.value || !available) return
+  reset()
+  await run(async token => {
+    const result = await previewBackup()
+    if (!current(token)) return
+    if (result) {
+      preview.value = result
+      await nextTick()
+      previewHeading.value?.focus()
+    } else notice.value = t('migration.selection-cancelled')
+  })
+}
+async function restore() {
+  const frozen = preview.value
+  if (!frozen || !confirmed.value || busy.value) return
+  await run(async token => {
+    const result = await restoreBackup(frozen.previewId)
+    if (!current(token)) return
+    preview.value = undefined
+    confirmed.value = false
+    adopt(result)
+    notice.value = t('migration.restored')
+  })
+}
+async function listLocal() {
+  await run(async token => {
+    const ids = await invoke<string[]>('list_workspaces')
+    if (current(token)) localWorkspaces.value = ids
+  })
+}
+async function switchLocal() {
+  const workspaceId = selectedWorkspace.value
+  if (!workspaceId) return
+  await run(async token => {
+    const value = await invoke<Workspace>('switch_workspace', { workspaceId })
+    if (current(token)) adopt(value)
+  })
+}
 </script>
+
 <template>
-<section class="file-transfer" :aria-busy="busy">
-<h3>完整记录包</h3>
-<p class="privacy-warning" role="note"><strong>隐私警告：文件不加密，任何拿到文件的人都能读取全部内容。</strong>请勿公开上传、发到群聊或交给不可信的人；仅用于本人可信设备间迁移。</p>
-<p>无需文件口令。永不包含学习通记录、来源绑定、账号密码、Cookie、设备身份或登录会话。学习通数据只能在本机登录后读取。不支持旧版加密记录包。</p>
-<div class="actions"><button :disabled="busy" @click="exportFile">导出记录包</button><button :disabled="busy" @click="openFile">打开记录包并预览</button></div>
-<section v-if="preview" class="preview">
-<h3>覆盖当前工作区</h3>
-<p>文件工作区 {{preview.workspaceId}}：{{preview.records}} 条记录 / {{preview.conflicts}} 项冲突。目标为本机当前工作区 {{preview.currentWorkspaceId}}。</p>
-<p v-if="preview.includesXxt||preview.hasCredentials" role="note">旧文件中的学习通记录、来源绑定及账号密码已排除，不会导入；仅保留可安全导入的其他记录。学习通数据请在本机登录后重新读取。</p>
-<p class="privacy-warning"><strong>这会替换当前工作区全部业务记录，不合并，也不另建工作区。</strong>文件未包含的内容都会移除，包括当前学习通记录。请先导出本机其他记录留存。</p>
-<p>只覆盖当前工作区数据；保留本机设备身份、其他工作区、无关文件及登录会话。已有本机登录账号密码不变。学习通同步会关闭，不自动登录。</p>
-<p>预览绑定当前修订，数据或工作区变化后必须重新预览。</p>
-<label><input v-model="confirmed" type="checkbox" :disabled="busy">我已备份并理解当前工作区旧数据将被覆盖，确认替换</label>
-<button :disabled="busy||!confirmed" @click="restore">确认覆盖当前工作区</button><button :disabled="busy" @click="reset">取消预览</button>
-</section>
-<button :disabled="busy" @click="listLocal">查看本机工作区</button><label v-if="localWorkspaces.length">切换本机工作区<select v-model="selectedWorkspace" :disabled="busy"><option value="">请选择</option><option v-for="id in localWorkspaces" :key="id" :value="id">{{id}}{{id===workspace?.workspaceId?'（当前）':''}}</option></select><button :disabled="busy||!selectedWorkspace||selectedWorkspace===workspace?.workspaceId" @click="switchLocal">切换到所选工作区</button></label>
-<p v-if="busy" role="status">正在处理系统文件或记录数据…</p><p v-if="notice" role="status">{{notice}}</p><p v-if="error" role="alert">{{error}}</p>
-</section>
+  <section class="file-transfer" :aria-busy="busy" :aria-labelledby="`${id}-title`">
+    <h3 :id="`${id}-title`">{{ t('migration.title') }}</h3>
+    <aside class="transfer-warning" role="note">
+      <strong>{{ t('migration.warning-privacy') }}</strong>
+      <p>{{ t('migration.privacy-hint') }}</p>
+    </aside>
+    <p v-if="!available" class="transfer-feedback" role="status">{{ t('migration.native-required') }}</p>
+    <div class="transfer-options">
+      <div class="transfer-option">
+        <h4>{{ t('migration.export') }}</h4>
+        <p>{{ t('migration.export-desc') }}</p>
+        <button ref="exportButton" class="btn btn-secondary" :disabled="busy || !available" :aria-expanded="exportOpen" :aria-controls="`${id}-export`" @click="requestExport">{{ t('migration.export') }}</button>
+      </div>
+      <div class="transfer-option">
+        <h4>{{ t('migration.import') }}</h4>
+        <p>{{ t('migration.import-desc') }}</p>
+        <button class="btn btn-secondary" :disabled="busy || !available" @click="openFile">{{ t('migration.import') }}</button>
+      </div>
+    </div>
+    <section v-if="exportOpen" :id="`${id}-export`" class="transfer-confirm" :aria-labelledby="`${id}-export-title`">
+      <h4 :id="`${id}-export-title`" ref="exportHeading" tabindex="-1">{{ t('migration.export-confirm-title') }}</h4>
+      <p>{{ t('migration.excluded-data') }}</p>
+      <label class="transfer-consent">
+        <input v-model="exportConfirmed" type="checkbox" :disabled="busy">
+        <span>{{ t('migration.export-confirmation') }}</span>
+      </label>
+      <div class="transfer-actions">
+        <button class="btn btn-primary" :disabled="busy || !exportConfirmed" @click="exportFile">{{ t('migration.confirm-export') }}</button>
+        <button class="btn btn-secondary" :disabled="busy" @click="cancelExport">{{ t('common.cancel') }}</button>
+      </div>
+    </section>
+    <details class="transfer-details">
+      <summary>{{ t('migration.details') }}</summary>
+      <p>{{ t('migration.excluded-data') }}</p>
+    </details>
+    <section v-if="preview" class="preview" :aria-labelledby="`${id}-preview-title`">
+      <h3 :id="`${id}-preview-title`" ref="previewHeading" tabindex="-1">{{ t('migration.preview') }}</h3>
+      <dl class="transfer-counts">
+        <div><dt>{{ t('migration.record-count') }}</dt><dd>{{ preview.records }}</dd></div>
+        <div><dt>{{ t('migration.conflict-count') }}</dt><dd>{{ preview.conflicts }}</dd></div>
+      </dl>
+      <dl class="transfer-workspaces">
+        <div><dt>{{ t('migration.source-workspace') }}</dt><dd>{{ preview.workspaceId }}</dd></div>
+        <div><dt>{{ t('migration.target-workspace') }}</dt><dd>{{ preview.currentWorkspaceId }}</dd></div>
+      </dl>
+      <p v-if="preview.includesXxt || preview.hasCredentials" class="transfer-feedback" role="note">{{ t('migration.legacy-excluded') }}</p>
+      <aside :id="`${id}-overwrite-warning`" class="transfer-warning transfer-warning-danger" role="note">
+        <h4>{{ t('migration.overwrite-title') }}</h4>
+        <strong>{{ t('migration.confirm-override-text') }}</strong>
+        <p>{{ t('migration.overwrite-hint') }}</p>
+      </aside>
+      <p>{{ t('migration.preserved-data') }}</p>
+      <p>{{ t('migration.revision-hint') }}</p>
+      <label class="transfer-consent">
+        <input v-model="confirmed" type="checkbox" :disabled="busy" :aria-describedby="`${id}-overwrite-warning`">
+        <span>{{ t('migration.confirmation') }}</span>
+      </label>
+      <div class="transfer-actions">
+        <button class="btn btn-danger" :disabled="busy || !confirmed" @click="restore">{{ t('migration.confirm-replace') }}</button>
+        <button class="btn btn-secondary" :disabled="busy" @click="reset">{{ t('migration.cancel-preview') }}</button>
+      </div>
+    </section>
+    <details class="transfer-details">
+      <summary>{{ t('migration.local-workspaces') }}</summary>
+      <div class="transfer-local">
+        <button class="btn btn-secondary" :disabled="busy || !available" @click="listLocal">{{ t('migration.list-workspaces') }}</button>
+        <template v-if="localWorkspaces.length">
+          <label class="transfer-field">
+            <span>{{ t('migration.switch-workspace') }}</span>
+            <select v-model="selectedWorkspace" :disabled="busy">
+              <option value="">{{ t('common.select') }}</option>
+              <option v-for="workspaceId in localWorkspaces" :key="workspaceId" :value="workspaceId">{{ workspaceId === workspace?.workspaceId ? t('migration.current-workspace', { id: workspaceId }) : workspaceId }}</option>
+            </select>
+          </label>
+          <button class="btn btn-secondary" :disabled="busy || !selectedWorkspace || selectedWorkspace === workspace?.workspaceId" @click="switchLocal">{{ t('migration.switch-selected') }}</button>
+        </template>
+      </div>
+    </details>
+    <p v-if="busy" class="transfer-feedback" role="status">{{ t('migration.processing') }}</p>
+    <p v-if="notice" class="transfer-feedback" role="status">{{ notice }}</p>
+    <p v-if="error" class="transfer-feedback transfer-error" role="alert">{{ error }}</p>
+  </section>
 </template>
+
 <style scoped>
-.file-transfer,.preview{display:grid;gap:14px;min-width:0;padding-block:12px}.file-transfer p,.file-transfer h3{margin:0;overflow-wrap:anywhere}.file-transfer label{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.file-transfer input:not([type=checkbox]),.file-transfer select{width:100%;min-width:0;min-height:44px}.file-transfer button{min-height:44px}.actions{display:flex;flex-wrap:wrap;gap:10px}.preview{padding:16px;background:var(--ground)}
-.privacy-warning{padding:14px;background:var(--ground);font-weight:500}.privacy-warning strong{font-weight:750}
+.file-transfer {
+  display: grid;
+  gap: var(--space-lg);
+  min-width: 0;
+  color: var(--color-text-primary);
+  line-height: var(--line-height-body);
+}
+.file-transfer p, .file-transfer h3, .file-transfer h4, .file-transfer dl, .file-transfer dd { margin: 0; overflow-wrap: anywhere; }
+.file-transfer h3 { font-size: var(--font-size-section); }
+.file-transfer h4 { font-size: var(--font-size-body); font-weight: var(--font-weight-semibold); }
+.transfer-warning, .transfer-confirm, .preview {
+  display: grid;
+  gap: var(--space-md);
+  padding: var(--space-lg);
+  border-radius: var(--radius-md);
+}
+.transfer-warning { background: var(--color-warning-background); border-inline-start: var(--border-event) solid var(--color-warning-border); }
+.transfer-warning-danger { background: var(--color-danger-background); border-color: var(--color-danger); }
+.transfer-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-lg); }
+.transfer-option { display: grid; grid-template-rows: auto 1fr auto; gap: var(--space-sm); min-width: 0; }
+.transfer-option button { justify-self: start; }
+.transfer-confirm, .preview { background: var(--color-background); border: var(--border-width) solid var(--color-border); }
+.transfer-actions { display: flex; flex-wrap: wrap; gap: var(--space-sm); }
+.transfer-consent { display: flex; align-items: flex-start; gap: var(--space-md); padding-block: var(--space-md); cursor: pointer; }
+.transfer-consent input { flex: none; margin-block-start: var(--space-xs); }
+.transfer-consent span { min-width: 0; overflow-wrap: anywhere; }
+.transfer-counts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-lg); }
+.transfer-counts > div { display: grid; gap: var(--space-xs); }
+.transfer-counts dd { font-size: var(--font-size-close); font-variant-numeric: tabular-nums; }
+.transfer-workspaces { display: grid; gap: var(--space-md); }
+.transfer-workspaces > div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: var(--space-md); }
+.transfer-workspaces dd { text-align: right; }
+.transfer-details { min-width: 0; }
+.transfer-details summary { display: list-item; padding-block: var(--space-md); cursor: pointer; }
+.transfer-details p, .transfer-local { margin-block-start: var(--space-md); }
+.transfer-local, .transfer-field { display: grid; gap: var(--space-sm); }
+.transfer-local { justify-items: start; }
+.transfer-field { width: 100%; }
+.transfer-field select { width: 100%; min-width: 0; }
+.transfer-feedback { padding: var(--space-md); border-radius: var(--radius-sm); background: var(--color-hover); }
+.transfer-error { background: var(--color-danger-background); }
+.file-transfer :focus-visible { outline: var(--focus-width) solid var(--color-focus); outline-offset: var(--focus-offset); }
+@media (max-width: 640px) {
+  .transfer-options { grid-template-columns: minmax(0, 1fr); gap: var(--space-2xl); }
+  .file-transfer button, .file-transfer select, .transfer-details summary { min-height: var(--height-lg); }
+  .transfer-option button, .transfer-actions button, .transfer-local > button { width: 100%; }
+  .transfer-actions { flex-direction: column; }
+  .transfer-workspaces > div { grid-template-columns: minmax(0, 1fr); gap: var(--space-xs); }
+  .transfer-workspaces dd { text-align: left; }
+}
 </style>

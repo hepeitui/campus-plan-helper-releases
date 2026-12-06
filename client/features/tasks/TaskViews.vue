@@ -1,56 +1,159 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref, useId } from 'vue'
 import { DateTime } from 'luxon'
+import { useI18n } from '../../i18n'
 import { activeDueEstimate, dueEstimateDetails } from '../../shared/domain/workspace'
 import type { Task, TaskOccurrence, TaskStatus } from '../../shared/domain/workspace'
 import { tasksForList, taskStatusPayload } from './task-recurrence'
 import { useWorkspace, type Row } from '../../shared/state/workspace'
 import { taskColor } from './task-color'
-const props=defineProps<{tasks:Task[]}>()
-const emit=defineEmits<{edit:[row:Row,occurrenceKey?:string];create:[]}>()
-const {rows,save,busy}=useWorkspace()
-const states=[{id:'todo',label:'待办'},{id:'in_progress',label:'进行中'},{id:'done',label:'已完成'}]
-const filtered=computed(()=>{
-  const time=(task:Task)=>{
-    for(const value of [task.due,task.start,task.date]){
-      if(!value)continue
-      const date=DateTime.fromISO(value,{zone:'Asia/Shanghai'})
-      if(date.isValid)return date.toMillis()
+
+const props = defineProps<{ tasks: Task[] }>()
+const emit = defineEmits<{ edit: [row: Row, occurrenceKey?: string]; create: [] }>()
+const { t, locale } = useI18n()
+const { rows, save, busy } = useWorkspace()
+const sortOrder = ref('ascending')
+const descriptionPrefix = useId()
+function descriptionId(task: TaskOccurrence, field: 'time' | 'notes') {
+  return `${descriptionPrefix}-${encodeURIComponent(task.id)}-${field}`
+}
+function descriptionIds(task: TaskOccurrence) {
+  return `${descriptionId(task, 'time')}${task.notes ? ` ${descriptionId(task, 'notes')}` : ''}`
+}
+const states = computed(() => [
+  { id: 'todo', label: t('tasks.status.todo') },
+  { id: 'in_progress', label: t('tasks.status.in-progress') },
+  { id: 'done', label: t('tasks.status.completed') },
+])
+const filtered = computed(() => {
+  const time = (task: Task) => {
+    for (const value of [task.due, task.start, task.date]) {
+      if (!value) continue
+      const date = DateTime.fromISO(value, { zone: 'Asia/Shanghai' })
+      if (date.isValid) return date.toMillis()
     }
     return Infinity
   }
-  return tasksForList(props.tasks,new Date()).map(task=>({task,time:time(task)}))
-    .sort((a,b)=>Number(a.task.status==='done')-Number(b.task.status==='done')||(a.time===b.time?0:a.time<b.time?-1:1)||a.task.id.localeCompare(b.task.id))
-    .map(item=>item.task)
+  return tasksForList(props.tasks, new Date()).map(task => ({ task, time: time(task) }))
+    .sort((a, b) => {
+      const group = Number(a.task.status === 'done') - Number(b.task.status === 'done')
+      if (group) return group
+      // Undated tasks stay last in either direction; ties keep their entity identity.
+      if (a.time !== b.time) {
+        if (a.time === Infinity) return 1
+        if (b.time === Infinity) return -1
+        return sortOrder.value === 'ascending' ? a.time - b.time : b.time - a.time
+      }
+      return a.task.id.localeCompare(b.task.id)
+    })
+    .map(item => item.task)
 })
-function row(task:TaskOccurrence){return rows.value.find(r=>r.entity.id===task.entityId)}
-function edit(task:TaskOccurrence){const found=row(task);if(found)emit('edit',found,task.occurrenceKey)}
-async function status(task:TaskOccurrence,value:string){if(busy.value)return;const found=row(task);if(found)await save({id:found.entity.id,kind:'task',deleted:false,payload:taskStatusPayload(found.payload,value as TaskStatus,task.occurrenceKey)},found.entity.revision)}
-async function remove(task:TaskOccurrence){
-  if(busy.value)return
-  const found=row(task)
-  if(!found || !confirm(found.payload.recurrence ? '删除整组重复任务？所有次数都会删除。' : `删除「${task.title}」？`))return
-  await save({id:found.entity.id,kind:'task',deleted:true,payload:null},found.entity.revision)
+function row(task: TaskOccurrence) { return rows.value.find(r => r.entity.id === task.entityId) }
+function edit(task: TaskOccurrence) { const found = row(task); if (found) emit('edit', found, task.occurrenceKey) }
+async function status(task: TaskOccurrence, value: string) {
+  if (busy.value) return
+  const found = row(task)
+  if (found) await save({ id: found.entity.id, kind: 'task', deleted: false, payload: taskStatusPayload(found.payload, value as TaskStatus, task.occurrenceKey) }, found.entity.revision)
 }
-const format=(v:string|null|undefined)=>!v?'未安排':/^\d{4}-\d{2}-\d{2}$/.test(v)?`${v} 全天`:new Intl.DateTimeFormat('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',timeZone:'Asia/Shanghai'}).format(new Date(v))
-const estimateLabel=(task:Task)=>activeDueEstimate(task)?'预计 · ':''
+async function remove(task: TaskOccurrence) {
+  if (busy.value) return
+  const found = row(task)
+  if (!found || !confirm(found.payload.recurrence ? t('tasks.confirm-delete-series') : t('tasks.confirm-delete-title', { title: task.title }))) return
+  await save({ id: found.entity.id, kind: 'task', deleted: true, payload: null }, found.entity.revision)
+}
+function format(value: string | null | undefined) {
+  if (!value) return t('common.unscheduled')
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return t('common.all-day-date', { date: value })
+  return new Intl.DateTimeFormat(locale.value, { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Shanghai' }).format(new Date(value))
+}
 </script>
 <template>
-<div class="task-tools" data-onboarding="tasks"><p class="muted">未完成任务在前，已完成任务在后；各组按时间先后排列，无日期的任务在组内最后。</p><button class="primary" @click="emit('create')">新建安排</button></div>
-<div class="task-list" aria-label="任务列表">
-    <div v-for="task in filtered" :key="task.id" class="task-row">
-      <input type="checkbox" :aria-label="'完成'+task.title" :checked="task.status==='done'" :disabled="busy" @change="status(task,task.status==='done'?'todo':'done')">
-      <button class="task-name" :title="dueEstimateDetails(task)" @click="edit(task)"><span class="identity-dot" :style="{backgroundColor:taskColor(task.entityId)}" aria-hidden="true"></span>{{task.title}}<small>{{estimateLabel(task)}}{{activeDueEstimate(task) ? format(task.due || task.date) : task.notes || format(task.due || task.start || task.date)}}</small></button>
-      <select :aria-label="task.title+'状态'" :value="task.status" :disabled="busy" @change="status(task,($event.target as HTMLSelectElement).value)"><option v-for="s in states" :key="s.id" :value="s.id">{{s.label}}</option></select>
-      <button class="task-delete" :aria-label="'删除'+task.title" :disabled="busy" @click="remove(task)">删除</button>
+  <section class="task-view" :aria-label="t('tasks.list-label')">
+    <div class="task-tools" data-onboarding="tasks">
+      <label class="task-sort">
+        <span>{{ t('tasks.sort-by-time') }}</span>
+        <select v-model="sortOrder" :aria-label="t('tasks.sort-by-time')">
+          <option value="ascending">{{ t('tasks.sort-ascending') }}</option>
+          <option value="descending">{{ t('tasks.sort-descending') }}</option>
+        </select>
+      </label>
+      <button class="primary" @click="emit('create')">{{ t('tasks.action.create') }}</button>
     </div>
-  <p v-if="!filtered.length" class="empty-row">暂无任务，可新建任务或调整筛选条件。</p>
-</div>
+    <p class="task-sort-hint">{{ t('tasks.sort-hint') }}</p>
+    <ul v-if="filtered.length" class="task-list">
+      <li v-for="task in filtered" :key="task.id" class="task-row" :class="{ 'is-done': task.status === 'done' }">
+        <label class="task-check" :title="t(task.status === 'done' ? 'tasks.restore-label' : 'tasks.complete-label', { title: task.title })">
+          <input type="checkbox" :aria-label="t(task.status === 'done' ? 'tasks.restore-label' : 'tasks.complete-label', { title: task.title })" :aria-describedby="descriptionIds(task)" :checked="task.status === 'done'" :disabled="busy" @change="status(task, task.status === 'done' ? 'todo' : 'done')">
+        </label>
+        <button class="task-name" :aria-label="t('tasks.edit-label', { title: task.title })" :aria-describedby="descriptionIds(task)" :title="dueEstimateDetails(task) || t('tasks.edit-label', { title: task.title })" @click="edit(task)">
+          <span class="identity-dot" :style="{ backgroundColor: taskColor(task.entityId) }" aria-hidden="true"></span>{{ task.title }}
+          <small :id="descriptionId(task, 'time')">{{ activeDueEstimate(task) ? t('common.estimated-prefix') : '' }}{{ format(activeDueEstimate(task) ? task.due || task.date : task.due || task.start || task.date) }}</small>
+          <small v-if="task.notes" :id="descriptionId(task, 'notes')" class="task-notes">{{ task.notes }}</small>
+        </button>
+        <div class="task-status">
+          <span class="status-dot" :class="`status-${task.status}`" aria-hidden="true"></span>
+          <select :aria-label="t('tasks.status-label', { title: task.title })" :aria-describedby="descriptionIds(task)" :value="task.status" :disabled="busy" @change="status(task, ($event.target as HTMLSelectElement).value)">
+            <option v-for="state in states" :key="state.id" :value="state.id">{{ state.label }}</option>
+          </select>
+        </div>
+        <div class="task-actions">
+          <button class="task-icon" :aria-label="t('tasks.edit-label', { title: task.title })" :aria-describedby="descriptionIds(task)" :title="t('tasks.edit-label', { title: task.title })" @click="edit(task)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="m15 5 4 4M4 20l4-1L20 7a2.8 2.8 0 0 0-4-4L4 15z"/></svg>
+          </button>
+          <button class="task-icon task-delete" :aria-label="t('tasks.delete-label', { title: task.title })" :aria-describedby="descriptionIds(task)" :title="t('tasks.delete-label', { title: task.title })" :disabled="busy" @click="remove(task)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/></svg>
+          </button>
+        </div>
+      </li>
+    </ul>
+    <div v-else class="task-empty">
+      <h2>{{ t('tasks.empty') }}</h2>
+      <p>{{ t('tasks.empty-hint') }}</p>
+      <button class="primary" @click="emit('create')">{{ t('tasks.action.create') }}</button>
+    </div>
+  </section>
 </template>
 <style scoped>
-.identity-dot{display:inline-block;width:.5rem;height:.5rem;border-radius:50%;margin-right:.5rem;flex-shrink:0}
-.task-tools{display:flex;justify-content:space-between}
-.task-row{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto}
-.task-delete{font-size:.85rem;white-space:nowrap}
-@media(max-width:600px){.task-row{grid-template-columns:auto minmax(0,1fr) auto}.task-row select{grid-column:2}.task-row .task-delete{grid-column:3;grid-row:1 / span 2}}
+.task-view { min-width: 0; color: var(--color-text-primary); }
+.task-tools { display: flex; align-items: end; justify-content: space-between; flex-wrap: wrap; gap: var(--space-lg); margin-bottom: var(--space-sm); }
+.task-sort { display: flex; align-items: center; gap: var(--space-md); font-size: var(--font-size-body); }
+.task-sort select { min-height: var(--height-md); }
+.task-sort-hint { margin: 0 0 var(--space-xl); color: var(--color-text-secondary); font-size: var(--font-size-note); }
+.task-list { display: grid; gap: var(--space-sm); list-style: none; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; }
+.task-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: var(--space-md); min-height: var(--height-task-row); padding: var(--space-md) var(--space-lg); border: var(--border-width) solid var(--color-border); border-radius: var(--radius-md); background: var(--color-surface); }
+.task-check { display: grid; place-items: center; width: var(--height-md); min-height: var(--height-md); cursor: pointer; }
+.task-row input[type=checkbox] { appearance: auto; margin: 0; width: var(--size-icon); height: var(--size-icon); min-height: var(--size-icon); border: var(--border-width) solid var(--color-control-border); border-radius: var(--radius-sm); accent-color: var(--color-text-primary); }
+.task-row input[type=checkbox]:checked { box-shadow: none; }
+.task-name { display: block; min-height: var(--height-md); padding: var(--space-xs) 0; color: var(--color-text-primary); border-radius: var(--radius-sm); font-size: var(--font-size-section); font-weight: var(--font-weight-medium); }
+.task-name:hover { background: none; text-decoration: underline; }
+.task-name small { margin-top: var(--space-xs); color: var(--color-text-secondary); font-size: var(--font-size-note); text-decoration: none; }
+.task-notes { white-space: pre-line; }
+.is-done .task-name { text-decoration: line-through; }
+.identity-dot { display: inline-block; width: var(--space-sm); height: var(--space-sm); border-radius: var(--radius-lg); margin-right: var(--space-sm); }
+.task-status { display: flex; align-items: center; gap: var(--space-sm); }
+.status-dot { width: var(--space-sm); height: var(--space-sm); border-radius: var(--radius-lg); background: var(--color-text-muted); flex-shrink: 0; }
+.status-in_progress { background: var(--color-accent-primary); }
+.status-done { background: var(--color-success); }
+.task-row select { min-height: var(--height-md); font-size: var(--font-size-body); color: var(--color-text-primary); }
+.task-actions { display: flex; gap: var(--space-xs); }
+.task-icon { display: grid; place-items: center; width: var(--height-md); min-height: var(--height-md); padding: var(--space-sm); border-color: var(--color-border); border-radius: var(--radius-md); background: var(--color-surface); color: var(--color-text-primary); }
+.task-icon:hover { background: var(--color-hover); }
+.task-delete:hover { background: var(--color-danger-background); }
+.task-icon svg { width: var(--size-icon); height: var(--size-icon); stroke-width: var(--stroke-icon); }
+.task-empty { padding: var(--space-3xl); border: var(--border-width) solid var(--color-border); border-radius: var(--radius-md); background: var(--color-surface); }
+.task-empty h2 { margin: 0 0 var(--space-sm); font-size: var(--font-size-section); }
+.task-empty p { margin: 0 0 var(--space-xl); color: var(--color-text-secondary); }
+@media (max-width: 640px) {
+  .task-tools { align-items: end; }
+  .task-sort { flex: 1; flex-wrap: wrap; gap: var(--space-sm); }
+  .task-tools button, .task-sort select { min-height: var(--height-lg); }
+  .task-row { grid-template-columns: auto minmax(0, 1fr); gap: var(--space-sm); padding: var(--space-md); }
+  .task-check { width: var(--height-lg); min-height: var(--height-lg); }
+  .task-name { align-self: center; }
+  .task-status { grid-column: 1 / -1; grid-row: 2; justify-self: start; }
+  .task-row select { width: auto; min-height: var(--height-lg); }
+  .task-actions { grid-column: 2; grid-row: 2; justify-self: end; }
+  .task-icon { width: var(--height-lg); min-height: var(--height-lg); }
+  .task-empty { padding: var(--space-2xl); }
+}
 </style>

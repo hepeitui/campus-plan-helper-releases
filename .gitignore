@@ -14,6 +14,8 @@ src-tauri/gen/schemas/
 # Private instructions and records stay outside the source package.
 /AGENTS.md
 /.local-notes/
+/.taste-skill/
+/holiday-visual-sync-copy.html
 /*_RESEARCH.md
 /*_PLAN.md
 /*_ACCEPTANCE.md
@@ -28,6 +30,7 @@ src-tauri/gen/schemas/
 __pycache__/
 *.py[cod]
 .tauri/
+/.cache/school-adapter-update/
 
 # Local environment secrets; keep shareable examples.
 .env

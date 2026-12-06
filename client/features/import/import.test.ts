@@ -7,6 +7,7 @@ import { buildImportPreview, readImportFile, readSchoolTable, type ColumnMapping
 import { parseNcst } from './ncst'
 import type { Semester } from '../../shared/domain/academic'
 import type { Workspace, Command } from '../../shared/native'
+import { t } from '../../i18n'
 Object.defineProperty(globalThis, 'crypto', { value: webcrypto, configurable: true })
 const semester: Semester = { id: 'semester-test', name: 'Synthetic test semester', timezone: 'Asia/Shanghai', week1Monday: '2026-09-07', weekCount: 16, sections: [{ section: 1, start: '08:00', end: '08:50' }, { section: 2, start: '09:00', end: '09:50' }] }
 const workspace = (): Workspace => ({ workspaceId: '8d477aad-54c9-41d4-9709-30274853b469', workspaceRevision: 0, deviceId: 'test-device', entities: [], settings: { cloudEnabled: false, xxtEnabled: false } })
@@ -47,6 +48,11 @@ describe('offline import consumer behavior (synthetic fixtures)', () => {
     expect(preview.errors.map(error => error.field)).toEqual(expect.arrayContaining(['title', 'weekday', 'sections', 'weeks']))
     expect(preview.draft).toBeNull()
   })
+  it('identifies an empty source header by its column ordinal', async () => {
+    const input = await readImportFile(file('test.csv', ' ,day,start,end,weeks\nTest course,2,1,2,1'))
+    expect(input.headers[0]).toBe(t('import.column-number', { index: 1 }))
+    expect(input.rows[0]).toEqual(['Test course', '2', '1', '2', '1'])
+  })
   it('reads inert HTML table text without script content or resource loading', async () => {
     const input = await readImportFile(file('test.html', '<script>throw Error("executed")</script><img src="https://invalid.test/a"><table><tr><th>name</th><th>day</th><th>start</th><th>end</th><th>weeks</th></tr><tr><td>Safe<script>bad()</script></td><td>2</td><td>1</td><td>2</td><td>1,3</td></tr></table>'))
     expect(input.rows[0]![0]).toBe('Safe')
@@ -57,7 +63,7 @@ describe('offline import consumer behavior (synthetic fixtures)', () => {
     // read-excel-file browser uses FileReader, so use an actual Blob/File here.
     const input = await readImportFile(new File([Uint8Array.from(bytes).buffer], 'synthetic-test.xlsx'))
     expect(input.rows[0]![0]).toBe('Test course')
-    await expect(readImportFile(file('formula.xlsx', workbook(true)))).rejects.toThrow('IMPORT_FORMULA_UNSUPPORTED')
+    await expect(readImportFile(file('formula.xlsx', workbook(true)))).rejects.toThrow(t('import.errors.formula-workbook'))
   })
   it('reimports with zero additions and preserves exceptions and local task/course metadata', async () => {
     const input = await readImportFile(file('test.csv', 'name,day,start,end,weeks\nTest course,2,1,2,1-8周(单)'))
@@ -202,7 +208,7 @@ describe('offline import consumer behavior (synthetic fixtures)', () => {
     const input = readSchoolTable({ status: 'manual_mapping_required', origin: 'https://xjw1.ncst.edu.cn', tables: [[['学生', '学号'], ['示例', '000000']]] })
     const preview = await buildImportPreview(input, {}, semester, workspace(), options)
     expect(preview.draft).toBeNull()
-    expect(preview.errors[0]?.message).toContain('在教务窗口打开')
+    expect(preview.errors[0]?.message).toBe(t('import.errors.unrecognized-table'))
   })
   it('combines repeated merged cells using adjacent row periods when the cell omits sections', async () => {
     const course = '高等数学\n1-16周'

@@ -1,3 +1,4 @@
+import { t } from '../../i18n'
 import { Lunar } from 'lunar-typescript'
 import type { Holiday } from './holidays'
 
@@ -18,7 +19,7 @@ const LUNAR: Record<string, string> = {
 }
 
 export function commonFestivals(year: number): Holiday[] {
-  if (year < 2000 || year > 2099) throw new Error('常见节日计算支持 2000—2099 年')
+  if (year < 2000 || year > 2099) throw new Error(t('holidays.errors.festival-year-range'))
   const result: Holiday[] = []
   const add = (date: string, name: string) => {
     if (date.startsWith(`${year}-`)) result.push({ date, name, source: SOURCE })

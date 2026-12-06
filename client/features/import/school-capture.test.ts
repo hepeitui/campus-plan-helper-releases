@@ -45,11 +45,10 @@ async function mount() {
     const app = createApp(component, { onClose: mocks.dialogClosed }); apps.push(app); app.mount(host)
   }
   await settle()
-  const source = dialog.querySelector('select')!
-  source.value='generic';source.dispatchEvent(new Event('change'));await settle()
+  ;(dialog.querySelector('input[value=generic]') as HTMLInputElement).click();await settle()
   const url=dialog.querySelector<HTMLInputElement>('input[type="url"]')!
   url.value='https://xjw1.ncst.edu.cn';url.dispatchEvent(new Event('input'));await settle()
-  ;(dialog.querySelector('button:not(header button)') as HTMLButtonElement).click();await settle()
+  ;(dialog.querySelector('.import-actions button') as HTMLButtonElement).click();await settle()
 }
 beforeEach(() => {
   vi.clearAllMocks(); mocks.receive = undefined
@@ -236,7 +235,7 @@ describe('school capture consumer orchestration', () => {
     mocks.capture.mockResolvedValue({...payload,tables:[[['时间','星期一','星期二'],['第1节','新数学\n1-16周\n1-2节',''],['第2节','新数学\n1-16周\n1-2节','']]]})
     await mount();dialog.querySelectorAll<HTMLButtonElement>('button')[2]!.click();await settle()
     expect(dialog.querySelector<HTMLInputElement>('input[type=date]')!.value).toBe('2026-09-07')
-    expect(dialog.textContent).toContain('未勾选不会用于补全来源时间')
+    expect(dialog.textContent).toContain('未勾选不会用于补全')
     ;(dialog.querySelector('form footer button') as HTMLButtonElement).click();await settle()
     expect(dialog.querySelectorAll('.import-rows [role=alert]')).toHaveLength(1)
     expect(dialog.querySelectorAll('.import-preview-row')).toHaveLength(0)

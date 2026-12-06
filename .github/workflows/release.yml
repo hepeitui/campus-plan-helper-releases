@@ -99,7 +99,7 @@ jobs:
           releaseName: '学程 ${{ github.ref_name }}'
           releaseDraft: true
           prerelease: false
-          releaseBody: 学习通同步更新及github拉取更新
+          releaseBody: 前端优化
           generateReleaseNotes: false
           uploadUpdaterJson: true
           uploadUpdaterSignatures: true

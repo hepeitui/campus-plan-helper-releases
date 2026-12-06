@@ -1,5 +1,6 @@
 import type { EventInput } from '@fullcalendar/core'
 import { DateTime } from 'luxon'
+import { t } from '../../i18n'
 import { activeDueEstimate, dueEstimateDetails, type Task } from '../../shared/domain/workspace'
 import { TaskItem } from '../../shared/domain/planning'
 import { expandTaskOccurrences } from './task-recurrence'
@@ -31,16 +32,17 @@ export function taskCalendarEvents(tasks: Task[], options: { range?: { start: st
         const point = DateTime.fromISO(time, { zone: 'Asia/Shanghai' })
         if (point < DateTime.fromISO(options.range.start, { zone: 'Asia/Shanghai' }) || point >= DateTime.fromISO(options.range.end, { zone: 'Asia/Shanghai' })) continue
       }
-      const actualTime = boundary === 'date' ? undefined : `${boundary === 'due' ? '截止' : '开始'} ${DateTime.fromISO(time).setZone('Asia/Shanghai').toFormat('HH:mm')}`
+      const actualTime = boundary === 'date' ? undefined : t(boundary === 'due' ? 'calendar.due-time' : 'calendar.start-time', { time: DateTime.fromISO(time).setZone('Asia/Shanghai').toFormat('HH:mm') })
       const estimated = boundary !== 'start' && activeDueEstimate(task)
       events.push({
         id: `task/${task.id}${options.boundariesOnly ? `/${boundary}` : ''}`,
-        title: `${estimated ? '预计 · ' : ''}${task.title}`,
+        title: `${estimated ? t('common.estimated-prefix') : ''}${task.title}`,
         start: time,
         allDay: boundary === 'date',
         classNames: ['task-calendar', `task-calendar-${task.status}`, ...(boundary === 'date' ? [] : ['calendar-point'])],
         color,
-        backgroundColor: `color-mix(in srgb, ${color} 12%, white)`,
+        backgroundColor: `color-mix(in srgb, ${color} 12%, var(--color-surface))`,
+        textColor: 'var(--color-text-primary)',
         extendedProps: { entityId: task.entityId, ...(task.occurrenceKey ? { occurrenceKey: task.occurrenceKey } : {}), entityKind: 'task', boundary, status: task.status, ...(actualTime ? { actualTime } : {}), ...(estimated ? { estimated: true, metadata: dueEstimateDetails(task) } : {}) },
       })
     }

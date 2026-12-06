@@ -1,4 +1,5 @@
 import { v5 } from 'uuid'
+import { t } from '../../i18n'
 import { dateDay, expandCourse, validateCourse, validateSemester, type Semester, type CoursePattern, type CourseException } from '../../shared/domain/academic'
 import type { Command, Workspace } from '../../shared/native'
 import type { FileImportPreview } from '../import'
@@ -6,42 +7,42 @@ import type { FileImportPreview } from '../import'
 export const MAX_SHARE_BYTES = 4 * 1024 * 1024
 export interface CalendarShare { type: 'campus-planner.calendar-share'; version: 1; workspaceId: string; createdAt: string; semesters: Semester[]; courses: CoursePattern[]; exceptions: CourseException[] }
 const namespace = '7723ae45-1820-4d26-a0b4-e89e0f94ae11'
-const keys = (value: object, allowed: string[]) => { if (Object.keys(value).some(key => !allowed.includes(key))) throw new Error('公开课表含不允许的字段') }
+const keys = (value: object, allowed: string[]) => { if (Object.keys(value).some(key => !allowed.includes(key))) throw new Error(t('sharing.errors.unexpected-fields')) }
 function canonical(value: unknown): string {
   if (value === null || typeof value !== 'object') return JSON.stringify(value) ?? 'undefined'
   if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`
   return `{${Object.entries(value).sort(([a],[b])=>a.localeCompare(b)).map(([key,item])=>`${JSON.stringify(key)}:${canonical(item)}`).join(',')}}`
 }
 export function parseCalendarShare(text: string, onIgnoredLearning?: () => void): CalendarShare {
-  if (new TextEncoder().encode(text).length > MAX_SHARE_BYTES) throw new Error('公开课表超过4MB')
+  if (new TextEncoder().encode(text).length > MAX_SHARE_BYTES) throw new Error(t('sharing.errors.too-large'))
   let value:CalendarShare
-  try { value=JSON.parse(text) as CalendarShare } catch { throw new Error('课表 JSON 格式无效') }
-  if (!value || typeof value !== 'object') throw new Error('课表格式无效')
+  try { value=JSON.parse(text) as CalendarShare } catch { throw new Error(t('sharing.errors.invalid-json')) }
+  if (!value || typeof value !== 'object') throw new Error(t('sharing.errors.invalid-format'))
   keys(value, ['type','version','workspaceId','createdAt','semesters','courses','exceptions','xxt'])
   if ('xxt' in value) {
     delete value.xxt
     onIgnoredLearning?.()
   }
-  if (value.type !== 'campus-planner.calendar-share' || value.version !== 1 || typeof value.workspaceId !== 'string' || !value.workspaceId || typeof value.createdAt !== 'string' || !Number.isFinite(Date.parse(value.createdAt))) throw new Error('不支持的公开课表格式')
+  if (value.type !== 'campus-planner.calendar-share' || value.version !== 1 || typeof value.workspaceId !== 'string' || !value.workspaceId || typeof value.createdAt !== 'string' || !Number.isFinite(Date.parse(value.createdAt))) throw new Error(t('sharing.errors.unsupported-format'))
   const ids = new Set<string>()
   for (const list of [value.semesters,value.courses,value.exceptions]) {
-    if (!Array.isArray(list) || list.length > 10000) throw new Error('课表列表无效')
-    for (const item of list) { if (!item || typeof item !== 'object' || typeof item.id !== 'string' || !item.id || item.id.length > 256 || ids.has(item.id)) throw new Error('课表标识无效或重复'); ids.add(item.id) }
+    if (!Array.isArray(list) || list.length > 10000) throw new Error(t('sharing.errors.invalid-list'))
+    for (const item of list) { if (!item || typeof item !== 'object' || typeof item.id !== 'string' || !item.id || item.id.length > 256 || ids.has(item.id)) throw new Error(t('sharing.errors.invalid-id')); ids.add(item.id) }
   }
   for (const semester of value.semesters) { keys(semester,['id','name','timezone','week1Monday','weekCount','sections','importSourceKey']); for (const slot of semester.sections) keys(slot,['section','start','end']); validateSemester(semester) }
   for (const course of value.courses) {
     keys(course,['id','sourceId','semesterId','source','externalId','title','teacher','location','weekday','startSection','endSection','weeks','importDetails'])
     const semester=value.semesters.find(s=>s.id===course.semesterId)
-    if (!semester) throw new Error('课程缺少学期')
-    if (![course.teacher,course.location,course.externalId].every(s=>s===null||typeof s==='string') || (course.importDetails!==undefined&&typeof course.importDetails!=='string')) throw new Error('课程文本无效')
+    if (!semester) throw new Error(t('sharing.errors.missing-semester'))
+    if (![course.teacher,course.location,course.externalId].every(s=>s===null||typeof s==='string') || (course.importDetails!==undefined&&typeof course.importDetails!=='string')) throw new Error(t('sharing.errors.invalid-course-text'))
     validateCourse(course,semester)
   }
   for (const exception of value.exceptions) {
     keys(exception,['id','courseId','originalDate','kind','date','start','end'])
     const course=value.courses.find(c=>c.id===exception.courseId)
-    if (!course || !['cancel','move','extra'].includes(exception.kind)) throw new Error('课程例外缺少课程或类型无效')
+    if (!course || !['cancel','move','extra'].includes(exception.kind)) throw new Error(t('sharing.errors.invalid-exception'))
     dateDay(exception.originalDate)
-    if (exception.kind!=='cancel') { dateDay(exception.date); if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(exception.start)||!/^([01]\d|2[0-3]):[0-5]\d$/.test(exception.end)||exception.start>=exception.end) throw new Error('例外时间无效') }
+    if (exception.kind!=='cancel') { dateDay(exception.date); if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(exception.start)||!/^([01]\d|2[0-3]):[0-5]\d$/.test(exception.end)||exception.start>=exception.end) throw new Error(t('sharing.errors.invalid-exception-time')) }
     expandCourse(course,value.semesters.find(s=>s.id===course.semesterId)!,[exception])
   }
   return value
@@ -55,7 +56,7 @@ export async function buildCalendarSharePreview(share: CalendarShare, workspace:
   const add=(kind:Command['kind'],remote:string,payload:Record<string,unknown>)=>{
     const entityId=id(kind,remote), existing=workspace.entities.find(e=>e.id===entityId)
     const prior=existing?.versions.length===1&&!existing.versions[0]!.deleted?existing.versions[0]!.payload:null
-    if(existing&&(!prior||existing.kind!==kind)) throw new Error('共享来源记录已停用或存在冲突，请先处理')
+    if(existing&&(!prior||existing.kind!==kind)) throw new Error(t('sharing.errors.source-conflict'))
     const action=prior?canonical(prior)===canonical(payload)?'unchanged':'update':'add'
     if(action!=='unchanged')commands.push({id:entityId,kind,deleted:false,payload})
     result.rows.push({row:result.rows.length+1,payload,entityId,action})

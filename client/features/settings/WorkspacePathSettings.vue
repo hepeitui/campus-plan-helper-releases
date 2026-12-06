@@ -3,6 +3,8 @@ import { onMounted, ref } from 'vue'
 import { isTauri } from '@tauri-apps/api/core'
 import { chooseWorkspaceRoot, loadGlobalWorkspaceRoot, reloadWorkspace, setGlobalWorkspaceRoot } from '../../shared/native'
 import { useWorkspace } from '../../shared/state/workspace'
+import { useI18n } from '../../i18n'
+const { t } = useI18n()
 
 const { refresh } = useWorkspace()
 const path = ref('')
@@ -36,7 +38,7 @@ async function choose() {
       path.value = selected
       notice.value = ''
     }
-  } catch (cause) { error.value = `选择路径失败：${String(cause)}` }
+  } catch (cause) { error.value = t('settings.path.choose-error', { error: String(cause) }) }
   finally { choosing.value = false }
 }
 async function save() {
@@ -47,28 +49,38 @@ async function save() {
     path.value = await setGlobalWorkspaceRoot(path.value.trim())
     await reloadWorkspace()
     await refresh()
-    notice.value = '已保存。重启应用后从此路径打开工作区；旧路径不会删除。'
-  } catch (cause) { error.value = `保存失败：${String(cause)}` } finally { busy.value = false }
+    notice.value = t('settings.path.saved')
+  } catch (cause) { error.value = t('settings.path.save-error', { error: String(cause) }) } finally { busy.value = false }
 }
 onMounted(load)
 </script>
 
 <template>
-  <section class="settings-section workspace-path-settings">
-    <div><h2>全局工作区路径</h2><p class="muted">新安装默认使用程序安装目录；已有工作区或自定义路径保持不变。仅接受本机路径，更改会在重启应用后生效。</p></div>
-    <div class="integration-form">
-      <label class="integration-field">工作区根目录<input :value="path" type="text" placeholder="默认使用程序安装目录" :disabled="busy || choosing" spellcheck="false" @input="editPath"></label>
+  <section class="workspace-path-settings" :aria-busy="busy || choosing">
+    <div class="path-description"><h2>{{ t('settings.path.title') }}</h2><p class="muted" id="workspace-path-help">{{ t('settings.path.description') }}</p></div>
+    <div class="path-form">
+      <label class="path-field">{{ t('settings.path.root') }}<input :value="path" type="text" :placeholder="t('settings.path.placeholder')" :disabled="busy || choosing" aria-describedby="workspace-path-help" spellcheck="false" @input="editPath"></label>
       <div class="workspace-path-actions">
-        <button type="button" :disabled="!pickerAvailable || busy || choosing" :aria-busy="choosing" @click="choose">{{ choosing ? '正在选择路径…' : '选择路径' }}</button>
-        <button type="button" :disabled="busy || choosing || !path.trim()" @click="save">{{ busy ? '保存中…' : '保存路径' }}</button>
+        <button type="button" :disabled="!pickerAvailable || busy || choosing" :aria-busy="choosing" @click="choose">{{ choosing ? t('settings.path.choosing') : t('settings.path-select') }}</button>
+        <button type="button" :disabled="busy || choosing || !path.trim()" @click="save">{{ busy ? t('common.saving') : t('settings.path.save') }}</button>
       </div>
-      <p v-if="!pickerAvailable" class="muted">{{ android ? 'Android 暂不支持选择工作区目录：系统目录授权不能作为本机数据库路径。' : '选择路径需要在原生应用中使用。' }}</p>
-      <p v-if="notice" class="muted" role="status">{{ notice }}</p>
+      <p v-if="!pickerAvailable" class="muted">{{ android ? t('settings.path.android-unavailable') : t('settings.path.native-required') }}</p>
+      <p v-if="notice" class="path-status" role="status">{{ notice }}</p>
       <p v-if="error" class="error-notice" role="alert">{{ error }}</p>
     </div>
   </section>
 </template>
 
 <style scoped>
-.workspace-path-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.workspace-path-settings { display:grid; grid-template-columns:var(--width-settings-label) minmax(0,1fr); gap:var(--space-2xl); min-width:0; }
+.path-description,.path-form,.path-field { display:grid; align-content:start; gap:var(--space-md); min-width:0; }
+h2,p { margin:0; overflow-wrap:anywhere; }
+h2 { font-size:var(--font-size-section); }
+.path-field { gap:var(--space-sm); font-weight:var(--font-weight-medium); }
+.path-field input { width:100%; min-width:0; }
+.workspace-path-actions { display:flex; flex-wrap:wrap; gap:var(--space-sm); }
+.workspace-path-actions button { margin:0; }
+.path-status { padding:var(--space-md); border-radius:var(--radius-md); background:var(--color-success-background); color:var(--color-text-primary); }
+@media(max-width:1100px) { .workspace-path-settings { grid-template-columns:1fr; } }
+@media(max-width:640px) { .workspace-path-actions { display:grid; grid-template-columns:1fr; } }
 </style>

@@ -1,4 +1,5 @@
 import { computed, ref } from 'vue'
+import { t } from '../../i18n'
 import { commit, loadWorkspace, resolveConflict, setNativeWorkspace, type Command, type Entity, type Workspace } from '../native'
 import { activeDueEstimate, projectWorkspace } from '../domain/workspace'
 
@@ -9,9 +10,20 @@ function canonical(value: unknown): string {
 }
 export function describeError(cause: unknown) {
   const text = String(cause)
-  const messages: Record<string,string> = {LOCAL_EDIT_CONFLICT:'内容已在其他操作中修改，请重新读取并核对，当前草稿不会丢失',DEPENDENCY_CONFLICT:'关联的学期或来源存在冲突，请先处理关联版本',IMPORT_CONFLICT:'导入目标存在多个版本，请先处理冲突',PREVIEW_STALE:'数据已变化，旧预览未应用，请重新生成预览',INVALID_PAYLOAD:'填写内容不符合数据格式，请检查日期、节次、周次与提醒规则',SCHOOL_LOGIN_PAGE:'教务窗口仍在登录页，请完成登录和验证码后再提取',SCHOOL_TABLE_NOT_FOUND:'当前页面没有找到可导入的课程表，请先打开课表结果页',SCHOOL_CAPTURE_TIMEOUT:'提取课表超时，请确认课表页面已加载后重试',SCHOOL_CAPTURE_INVALID:'教务页面返回的数据无法识别，原有数据未改变'}
-  messages.SCHOOL_CACHE_SETUP_FAILED = '无法刷新教务网页资源，请关闭教务窗口后重新打开；登录会话和原有课程未被清除'
-  return Object.entries(messages).find(([code])=>text.includes(code))?.[1] ?? text
+  const messages: Record<string, string> = {
+    LOCAL_EDIT_CONFLICT: 'workspace.errors.local-edit-conflict',
+    DEPENDENCY_CONFLICT: 'workspace.errors.dependency-conflict',
+    IMPORT_CONFLICT: 'workspace.errors.import-conflict',
+    PREVIEW_STALE: 'workspace.errors.preview-stale',
+    INVALID_PAYLOAD: 'workspace.errors.invalid-payload',
+    SCHOOL_LOGIN_PAGE: 'workspace.errors.school-login-page',
+    SCHOOL_TABLE_NOT_FOUND: 'workspace.errors.school-table-not-found',
+    SCHOOL_CAPTURE_TIMEOUT: 'workspace.errors.school-capture-timeout',
+    SCHOOL_CAPTURE_INVALID: 'workspace.errors.school-capture-invalid',
+    SCHOOL_CACHE_SETUP_FAILED: 'workspace.errors.school-cache-setup-failed',
+  }
+  const key = Object.entries(messages).find(([code]) => text.includes(code))?.[1]
+  return key ? t(key) : text
 }
 
 const workspace = ref<Workspace>()
@@ -31,13 +43,13 @@ export const conflicts = computed(() => workspace.value ? projectWorkspace(works
 export async function refresh() {
   busy.value = true
   try { workspace.value = await loadWorkspace(workspace.value?.workspaceId ?? ''); error.value = '' }
-  catch (cause) { error.value = String(cause) }
+  catch (cause) { error.value = describeError(cause) }
   finally { busy.value = false }
 }
 async function mutate(action: () => Promise<Workspace>) {
   busy.value = true; error.value = ''
   try { workspace.value = await action(); return true }
-  catch (cause) { error.value = `${describeError(cause)}。草稿已保留。`; return false }
+  catch (cause) { error.value = t('workspace.draft-retained', { error: describeError(cause) }); return false }
   finally { busy.value = false }
 }
 export async function save(command: Command, revision: number) {

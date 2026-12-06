@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { addDays, expandCourse, parseWeeks, shanghaiDate, type CoursePattern, type Semester } from './academic'
-import { projectWorkspace, taskGroups, taskTimeline } from './workspace'
+import { dueEstimateDetails, projectWorkspace, taskGroups, taskTimeline } from './workspace'
 import type { Entity, Workspace } from '../native'
 
 const semester: Semester = { id: 'semester', name: '测试学期', timezone: 'Asia/Shanghai', week1Monday: '2026-09-07', weekCount: 16, sections: [{ section: 1, start: '08:00', end: '08:50' }, { section: 2, start: '09:00', end: '09:50' }] }
@@ -157,5 +157,30 @@ describe('shared workspace projections', () => {
     expect(projected.conflicts.map(item => item.id)).toEqual(['binding-conflict', 'task-conflict'])
     expect(projected.missingParents.map(item => [item.entity.id, item.reason])).toEqual([['conflict', 'conflict'], ['deleted', 'deleted']])
     expect(saved).toEqual(before)
+  })
+})
+
+describe('estimated deadline display', () => {
+  it.each([
+    ['second', '秒'],
+    ['minute', '分钟'],
+    ['hour', '小时'],
+    ['day', '天'],
+  ] as const)('keeps %s precision and literal source text without modifying saved provenance', (precision, unit) => {
+    const value = precision === 'day' ? '2026-12-05' : '2026-12-05T12:00:00+08:00'
+    const task = {
+      ...(precision === 'day' ? { date: value } : { due: value }),
+      dueEstimate: { value, observedAt: '2026-12-04T12:00:00+08:00', precision, basis: 'local' as const, remaining: '原文 {days} @school' },
+    }
+    const saved = structuredClone(task)
+    const detailed = dueEstimateDetails(task)
+    const compact = dueEstimateDetails(task, false)
+    expect(detailed).toContain(`精度：${unit}`)
+    expect(detailed).toContain(task.dueEstimate.remaining)
+    expect(detailed).toContain(`本机接收时间：${task.dueEstimate.observedAt}`)
+    expect(compact).not.toContain(task.dueEstimate.remaining)
+    expect(compact).toContain(`精度：${unit}`)
+    expect(compact).toContain(task.dueEstimate.observedAt)
+    expect(task).toEqual(saved)
   })
 })

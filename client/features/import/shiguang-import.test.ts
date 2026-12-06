@@ -3,6 +3,7 @@ import { prepareShiguangImport } from './shiguang-import'
 import { buildImportPreview } from './index'
 import { expandCourse, type CoursePattern, type Semester } from '../../shared/domain/academic'
 import type { Workspace } from '../../shared/native'
+import { useI18n } from '../../i18n'
 
 const semester: Semester = { id: '10000000-0000-4000-8000-000000000001', name: '秋季', timezone: 'Asia/Shanghai', week1Monday: '2026-09-07', weekCount: 20, sections: [{ section: 1, start: '08:00', end: '08:45' }] }
 const workspace: Workspace = { workspaceId: '10000000-0000-4000-8000-000000000002', deviceId: '10000000-0000-4000-8000-000000000003', workspaceRevision: 0, entities: [], settings: { cloudEnabled: false, xxtEnabled: false } }
@@ -52,6 +53,25 @@ describe('Shiguang normalization through import preview', () => {
     const confirmed = await preview({ courses: [{ ...course, endSection: 1 }], timeSlots: semester.sections.map(item => ({ number: item.section, startTime: item.start, endTime: item.end })) })
     expect(confirmed.result.errors).toEqual([])
     expect(expandCourse(confirmed.result.rows[0]!.payload as CoursePattern, confirmed.prepared.semester)[0]!.start).toBe('2026-09-07T08:00:00+08:00')
+  })
+
+  it('keeps missing-time recovery grouped when translated wording has no Chinese recognition terms', () => {
+    const composer = useI18n()
+    const original = structuredClone(composer.getLocaleMessage('zh-CN'))
+    composer.mergeLocaleMessage('zh-CN', { import: { shiguang: { 'missing-time': 'Week {week}: slot {section} unavailable', 'missing-school-times': 'Complete timetable: {details}' } } })
+    try {
+      const prepared = prepareShiguangImport({ courses: [course, { ...course, name: '物理' }] }, semester)
+      expect(prepared.table.errors).toEqual([expect.objectContaining({
+        field: 'sections',
+        context: '数学、物理',
+        message: expect.stringContaining('Complete timetable:'),
+      })])
+      expect(prepared.table.errors[0]!.message).toContain('Week 1: slot 1 unavailable')
+      expect(prepared.table.errors[0]!.message).toContain('物理')
+      expect(prepared.table.rows).toEqual([])
+    } finally {
+      composer.setLocaleMessage('zh-CN', original)
+    }
   })
 
   it('requires an explicit Monday for non-Monday source dates and respects manual dates', () => {

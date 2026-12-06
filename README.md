@@ -25,7 +25,7 @@
 
 所有入口均需核对第一教学周周一、教学周数、实际时间和课程预览，确认后才保存。缺少周次或真实作息时不会自动编造；重复导入保留来源关联，未出现在本轮结果中的旧课程不会自动删除。
 
-学校适配资源源自[拾光适配仓库](https://github.com/ShiGuangSchedule/shiguang_warehouse)，现由本项目本地维护。目录中存在学校或登录地址，不代表该学校已通过真实账号验证；部分上游入口仍为 HTTP，登录前请核对学校官方地址与连接安全性。
+学校适配资源源自[拾光适配仓库](https://github.com/ShiGuangSchedule/shiguang_warehouse)，由本项目维护本地修改，并在开发者构建时检查上游更新；已安装应用不在线热更新适配器。目录中存在学校或登录地址，不代表该学校已通过真实账号验证；部分上游入口仍为 HTTP，登录前请核对学校官方地址与连接安全性。
 
 ### 学习通只读来源
 
@@ -70,7 +70,7 @@ Windows 和 Android 的系统通知、小组件、后台自然周期及真实学
 
 ## 从源码运行
 
-需要 Node.js / npm、Rust 和相应平台的 Tauri 2 构建依赖。Windows 需 MSVC C++ Build Tools、Windows SDK 和 WebView2；Android 另需 Java、Android SDK / NDK 及相应 Rust target。
+需要 Node.js / npm、Rust 和相应平台的 Tauri 2 构建依赖；适配资源更新与离线生成另需可用的 `python`（Python 3.10+）及预先安装的 PyYAML（`python -m pip install PyYAML`），构建不会自动安装 Python 依赖。Windows 需 MSVC C++ Build Tools、Windows SDK 和 WebView2；Android 另需 Java、Android SDK / NDK 及相应 Rust target。
 
 ```sh
 npm ci
@@ -84,11 +84,17 @@ Windows 请在已加载 MSVC 环境的终端中运行，避免误用 GNU 链接�
 ```sh
 npm run dev                         # 仅界面开发
 npm run build                       # 前端类型检查与生产构建
+npm run update:school-adapters       # 手动检查并安全合并上游适配资源
+python scripts/vendor-school-adapters.py # 仅从本地资源离线再生成清单
 npm run test:unit -- <测试文件路径>  # 定向前端测试
 npm run tauri -- build --bundles nsis # Windows 安装包
 ```
 
 普通浏览器没有原生 SQLite 工作区、学习通连接和系统能力，不能代替原生应用。Android 工程位于 `src-tauri/gen/android/`，不能将整个目录当作构建缓存删除。
+
+`npm run build` 的 `prebuild` 会检查拾光公开仓库 `main`，固定到具体提交后下载并校验；自动检查缓存最长 24 小时，手动更新不受缓存限制。本地新增、修改与有意删除的资源受保护，冲突路径会报告供人工合并；更新通过有效合并资源的离线校验后才整体应用，再继续构建。具体来源提交、上游统计及本地校验值见 `src-tauri/school-adapters/provenance.json`。
+
+预期的下载或资源校验失败会明确警告并保留原资源继续构建；Python／依赖缺失或意外程序错误不会被静默忽略。离线或可复现构建可在运行构建前设置环境变量 `CAMPUS_ADAPTER_UPDATE=0`（PowerShell：`$env:CAMPUS_ADAPTER_UPDATE='0'`；POSIX shell：`CAMPUS_ADAPTER_UPDATE=0 npm run build`），仅跳过自动检查，继续使用已提交的本地资源，不影响手动更新命令。更新只发生在开发／构建阶段，交付前仍需检查资源变更并完成验证与重建。
 
 ## Android 正式版（arm64）
 
@@ -161,5 +167,6 @@ Android 发布另需 `ANDROID_KEYSTORE_BASE64`（正式 keystore 文件的 Base6
 项目采用 [AGPL-3.0-or-later](LICENSE)。第三方资源按各自许可保留来源与版权声明：
 
 - [拾光教务适配资源](src-tauri/school-adapters/NOTICE.md)：[MIT 许可](src-tauri/school-adapters/LICENSE)。
+  上游[公开 MIT 许可](https://github.com/ShiGuangSchedule/shiguang_warehouse/blob/main/LICENSE)允许依约复用并保留版权及许可声明，无需另行申请代码使用许可；这不授予拾光商标／品牌使用权，也不代表获得其私有服务、账号、凭据或接口授权。
 - [学校登录入口目录许可](client/features/import/school-login-catalog.LICENSE.txt)。
 - 学习通接口实现参考 [xuexitong-cli](https://github.com/DanMo661/xuexitong-cli) 与 [chaoxing-list](https://github.com/Cooanyh/chaoxing-list)，保留 [xuexitong-cli MIT 声明](licenses/xuexitong-cli-MIT.txt)。

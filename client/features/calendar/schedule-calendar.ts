@@ -1,5 +1,6 @@
 import type { EventInput } from '@fullcalendar/core'
 import { DateTime } from 'luxon'
+import { t } from '../../i18n'
 import type { Schedule } from '../../shared/domain/workspace'
 import { ScheduleItem } from '../../shared/domain/planning'
 
@@ -12,7 +13,7 @@ export function scheduleCalendarEvents(schedules: Schedule[], options: { range?:
     const interval = new ScheduleItem(schedule).interval()
     if (!interval) return []
     const { start, end } = interval
-    const actualTime = `开始 ${DateTime.fromISO(schedule.start).setZone('Asia/Shanghai').toFormat('yyyy-MM-dd HH:mm')} / 结束 ${DateTime.fromISO(schedule.end).setZone('Asia/Shanghai').toFormat('yyyy-MM-dd HH:mm')}`
+    const actualTime = t('calendar.actual-time-range', { start: DateTime.fromISO(schedule.start).setZone('Asia/Shanghai').toFormat('yyyy-MM-dd HH:mm'), end: DateTime.fromISO(schedule.end).setZone('Asia/Shanghai').toFormat('yyyy-MM-dd HH:mm') })
     if (options.boundariesOnly) {
       return (['start', 'end'] as const).filter(boundary => {
         const point = boundary === 'start' ? start : end
@@ -20,7 +21,7 @@ export function scheduleCalendarEvents(schedules: Schedule[], options: { range?:
       }).map(boundary => ({
         id: `schedule/${schedule.id}/${boundary}`, title: schedule.title,
         start: schedule[boundary], allDay: false, classNames: ['personal-event', 'calendar-point'],
-        extendedProps: { entityId: schedule.id, entityKind: 'schedule', boundary, actualTime: `${boundary === 'start' ? '开始' : '结束'} ${DateTime.fromISO(schedule[boundary]).setZone('Asia/Shanghai').toFormat('HH:mm')}`, location: schedule.location },
+        extendedProps: { entityId: schedule.id, entityKind: 'schedule', boundary, actualTime: t(boundary === 'start' ? 'calendar.start-time' : 'calendar.end-time', { time: DateTime.fromISO(schedule[boundary]).setZone('Asia/Shanghai').toFormat('HH:mm') }), location: schedule.location },
       }))
     }
     if (end <= from || start >= to) return []

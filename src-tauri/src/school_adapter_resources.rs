@@ -54,6 +54,7 @@ pub fn script(id: &str) -> Option<&'static str> {
         "FAFU_01" => Some(include_str!("../school-adapters/resources/FAFU/FAFU.js")),
         "FJPIT_01" => Some(include_str!("../school-adapters/resources/FJPIT/fjpit_01.js")),
         "FVTI_01" => Some(include_str!("../school-adapters/resources/FVTI/fvti_01.js")),
+        "FZACC_01" => Some(include_str!("../school-adapters/resources/FZACC/fzacc_01.js")),
         "FOSU_01" => Some(include_str!("../school-adapters/resources/FOSU/fosu_01.js")),
         "SDDFVC" => Some(include_str!("../school-adapters/resources/SDDFVC/sddfvc.js")),
         "SDLIVC" => Some(include_str!("../school-adapters/resources/SDLIVC/sdlivc.js")),
@@ -118,6 +119,7 @@ pub fn script(id: &str) -> Option<&'static str> {
         "YIBINU_01" => Some(include_str!("../school-adapters/resources/YIBINU/yibinu_01.js")),
         "DLU_01" => Some(include_str!("../school-adapters/resources/DLU/dlu.js")),
         "DLNU_01" => Some(include_str!("../school-adapters/resources/DLNU/dlnu.js")),
+        "DJTU_01" => Some(include_str!("../school-adapters/resources/DJTU/djtu_01.js")),
         "HBMU_01" => Some(include_str!("../school-adapters/resources/HBMU/hbmu.js")),
         "HBMZU" => Some(include_str!("../school-adapters/resources/HBMZU/hbmzu.js")),
         "HBUAS_01" => Some(include_str!("../school-adapters/resources/HBUAS/hbuas_01.js")),
@@ -234,6 +236,7 @@ pub fn script(id: &str) -> Option<&'static str> {
         "QHNU_01" => Some(include_str!("../school-adapters/resources/QHNU/qhnu_01.js")),
         "WUST_01" => Some(include_str!("../school-adapters/resources/WUST/wust.js")),
         "NYNU_01" => Some(include_str!("../school-adapters/resources/NYNU/nynu.js")),
+        "NYIST_01" => Some(include_str!("../school-adapters/resources/NYIST/nyist.js")),
         "NCHU_01" => Some(include_str!("../school-adapters/resources/NCHU/nchu.js")),
         "HPU_01" => Some(include_str!("../school-adapters/resources/HPU/hpu.js")),
         "CQEPC_01" => Some(include_str!("../school-adapters/resources/CQEPC/cqepc.js")),
@@ -311,6 +314,7 @@ pub fn script(id: &str) -> Option<&'static str> {
         "JLUCT_01" => Some(include_str!("../school-adapters/resources/JLUCT/jluct_01.js")),
         "TJUT_01" => Some(include_str!("../school-adapters/resources/TJUT/tjut_01.js")),
         "CWNU" => Some(include_str!("../school-adapters/resources/CWNU/cwnu.js")),
+        "YLNU_01" => Some(include_str!("../school-adapters/resources/YLNU/ylnu_01.js")),
         _ => None,
     }
 }

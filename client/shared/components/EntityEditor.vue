@@ -10,10 +10,13 @@ import { activeDueEstimate, dueEstimateDetails, type TaskStatus } from '../domai
 import { validInstant } from '../domain/instant'
 import { ObservanceItem, TaskItem, ScheduleItem } from '../domain/planning'
 import type { Task, Schedule } from '../domain/workspace'
+import { useI18n } from '../../i18n'
+const { t } = useI18n()
 const props = defineProps<{ kind: EntityKind; row?: Row; resolution?: boolean; taskRange?: TaskRange; scheduleRange?: {start?:string|null;end?:string|null;selectedDate?:string|null}; occurrenceKey?: string }>()
 const emit = defineEmits<{ close: [] }>()
 const { rows, save, resolve, busy, error } = useWorkspace()
-const labels: Record<string,string> = {task:'任务',schedule:'日程',observance:'节日与纪念日',project:'任务组',semester:'课表设置',course:'课程',course_exception:'停调补课'}
+const kindLabel = () => t(`entity.kind.${props.kind.replace('_', '-')}`)
+const weekdays = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday']
 interface EditorForm {
   title?: string; name?: string; status?: string; projectId?: string | null; notes?: string | null
   start?: string | null; due?: string | null; end?: string | null; location?: string | null
@@ -30,7 +33,7 @@ const defaults: Record<string,Record<string,unknown>> = {
  task:{title:'',status:'todo',projectId:null,notes:'',date:null,location:'',start:null,due:null,reminders:[],sourceId:null,sourceStatus:null},
  schedule:{title:'',start:null,end:null,notes:'',location:'',reminders:[{minutesBefore:10}]},
  observance:{title:'',date:''},
- project:{name:'',notes:'',color:'#1d5fbf'},
+ project:{name:'',notes:'',color: props.kind === 'project' && !props.row ? getComputedStyle(document.documentElement).getPropertyValue('--color-task-1').trim() : ''},
  semester:{name:'',timezone:'Asia/Shanghai',week1Monday:'',weekCount:20,sections:[]},
  course:{title:'',semesterId:'',sourceId:crypto.randomUUID(),source:'file',externalId:null,teacher:'',location:'',weekday:1,startSection:1,endSection:2,weeks:[],notes:'',reminders:[]},
  course_exception:{courseId:'',originalDate:'',kind:'cancel',date:null,start:null,end:null,notes:'',reminders:[]},
@@ -57,22 +60,22 @@ async function submit() {
  try {
  let payload: Record<string,unknown> = JSON.parse(JSON.stringify(form))
  if(props.kind==='schedule') {
-  if(!payload.start || !payload.end) throw new Error('请填写日程开始和结束时间')
-  if(!validInstant(String(payload.start)) || !validInstant(String(payload.end)) || Date.parse(String(payload.end)) <= Date.parse(String(payload.start))) throw new Error('结束时间须晚于开始时间')
+  if(!payload.start || !payload.end) throw new Error(t('entity.validation.schedule-times-required'))
+  if(!validInstant(String(payload.start)) || !validInstant(String(payload.end)) || Date.parse(String(payload.end)) <= Date.parse(String(payload.start))) throw new Error(t('entity.validation.end-after-start'))
   const minutes=reminder.value.trim() ? reminder.value.split(',').map(v=>v.trim()) : []
-  if(minutes.some(v=>! /^\d+$/.test(v) || !Number.isInteger(Number(v)) || Number(v)<1 || Number(v)>525600)) throw new Error('提醒提前分钟须为 1 至 525600 的整数')
+  if(minutes.some(v=>! /^\d+$/.test(v) || !Number.isInteger(Number(v)) || Number(v)<1 || Number(v)>525600)) throw new Error(t('entity.validation.reminder-minutes'))
  }
  if(props.kind==='task') {
   payload.date = payload.date || null
   if ((payload.due ?? null) !== (props.row?.payload.due ?? null) || (payload.date ?? null) !== (props.row?.payload.date ?? null) || !activeDueEstimate(payload)) delete payload.dueEstimate
-  if(payload.start && payload.due && Date.parse(String(payload.due)) <= Date.parse(String(payload.start))) throw new Error('截止时间须晚于开始时间')
+  if(payload.start && payload.due && Date.parse(String(payload.due)) <= Date.parse(String(payload.start))) throw new Error(t('entity.validation.due-after-start'))
   payload.recurrence = repeating.value ? {...recurrence,until:recurrence.until || null} : null
   if(repeating.value) {
    const anchor = String(payload.start || payload.due || payload.date || '')
-   if(!anchor) throw new Error('重复任务需要日期、开始或截止时间')
-   if(!Number.isInteger(recurrence.interval) || recurrence.interval < 1 || recurrence.interval > 1000) throw new Error('重复间隔须为 1 至 1000 的整数')
+   if(!anchor) throw new Error(t('entity.validation.repeat-anchor'))
+   if(!Number.isInteger(recurrence.interval) || recurrence.interval < 1 || recurrence.interval > 1000) throw new Error(t('entity.validation.repeat-interval'))
    const anchorDate = /^\d{4}-\d{2}-\d{2}$/.test(anchor) ? anchor : DateTime.fromISO(anchor,{zone:'Asia/Shanghai'}).toISODate()
-   if(recurrence.until && anchorDate && recurrence.until < anchorDate) throw new Error('重复结束日期不能早于首次日期')
+   if(recurrence.until && anchorDate && recurrence.until < anchorDate) throw new Error(t('entity.validation.repeat-until'))
    const key = props.occurrenceKey ?? anchor
    payload = taskStatusPayload(payload,selectedStatus.value,key)
   } else payload = taskStatusPayload(payload,selectedStatus.value)
@@ -89,7 +92,7 @@ async function submit() {
  } catch(cause) {localError.value=String(cause)}
 }
 async function remove() {
- if (!confirm(form.recurrence ? '删除整组重复任务？所有次数都会删除。' : '删除此内容？关联内容会保留。')) return
+ if (!confirm(t(form.recurrence ? 'tasks.confirm-delete-series' : 'entity.confirm-delete'))) return
  const item = props.kind === 'task' ? new TaskItem({ ...form, id } as Task)
   : props.kind === 'schedule' ? new ScheduleItem({ ...form, id } as Schedule)
   : props.kind === 'observance' ? new ObservanceItem({id,title:String(form.title ?? ''),date:String(form.date ?? '')}) : undefined
@@ -98,25 +101,106 @@ async function remove() {
 }
 </script>
 <template>
-<div v-dialog class="dialog-backdrop" @click.self="emit('close')"><section class="dialog" role="dialog" aria-modal="true" :aria-label="labels[kind]+'编辑'" @keydown.esc="emit('close')">
-<header><h2>{{ resolution ? '合并编辑' : row ? '编辑' : '新建' }}{{ labels[kind] }}</h2><button aria-label="关闭编辑" @click="emit('close')">关闭</button></header>
+<div v-dialog class="dialog-backdrop" @click.self="emit('close')">
+<section class="dialog entity-editor" role="dialog" aria-modal="true" :aria-label="t('entity.editor-label', {kind: kindLabel()})" @keydown.esc="emit('close')">
+<header>
+  <h2>{{ t(resolution ? 'entity.merge-title' : row ? 'entity.edit-title' : 'entity.create-title', {kind: kindLabel()}) }}</h2>
+  <button type="button" :aria-label="t('entity.close-editor')" @click="emit('close')">{{ t('common.close') }}</button>
+</header>
 <form @submit.prevent="submit" class="editor-form">
-<p v-if="resolution" class="full muted">以所选候选版本为草稿，可参考其他候选合并内容。保存会解决打开草稿时已观察到的全部冲突版本；若版本已变化，保存将被拒绝，当前草稿仍会保留。取消不会更改工作区。</p>
-<label v-if="'title' in form">名称<input v-model="form.title" required autofocus></label>
-<label v-if="'name' in form">名称<input v-model="form.name" required autofocus></label>
-<label v-if="kind==='task'">状态<select v-model="selectedStatus"><option value="todo">待办</option><option value="in_progress">进行中</option><option value="done">已完成</option></select></label>
-<template v-if="kind==='task'"><label>截止时间（可选）<input type="datetime-local" :value="local(form.due)" @input="timestamp('due',$event)"></label><details class="full"><summary>更多设置</summary><label>开始时间（可选）<input type="datetime-local" :value="local(form.start)" @input="timestamp('start',$event)"></label><label>全天日期（可选）<input type="date" v-model="form.date"><small>没有截止与开始时间时，按此日期显示全天任务；也可全部留空。</small></label></details></template>
-<template v-if="kind==='schedule'"><p v-if="scheduleRange?.selectedDate" class="full muted">选中日期：{{scheduleRange.selectedDate}}。请填写完整开始和结束时间。</p><label>开始时间<input type="datetime-local" :value="local(form.start)" @input="timestamp('start',$event)" required></label><label>结束时间<input type="datetime-local" :value="local(form.end)" @input="timestamp('end',$event)" required></label></template>
-<label v-if="kind==='observance'">日期<input type="date" v-model="form.date" required><small>仅记录这一天，不设置时间或完成状态。</small></label>
-<p v-if="kind==='task' && activeDueEstimate(form)" class="full muted">{{ dueEstimateDetails(form) }}</p>
-<template v-if="kind==='task'"><label><span>重复任务</span><input type="checkbox" v-model="repeating"></label><template v-if="repeating"><label>每隔<input type="number" min="1" max="1000" required v-model.number="recurrence.interval"></label><label>重复单位<select v-model="recurrence.unit"><option value="day">天</option><option value="week">周</option><option value="month">月</option></select></label><label>重复结束日期（可选）<input type="date" v-model="recurrence.until"></label><p class="full muted">每次独立完成。状态仅修改当前选中次；名称、时间、地点、备注和重复规则修改整组任务。删除会删除整组。</p></template></template>
-<template v-if="kind==='semester'"><label>第一教学周周一<input type="date" v-model="form.week1Monday" required></label><label>教学周数<input type="number" min="1" max="60" v-model.number="form.weekCount" required></label><label class="full">节次表（每行：节次 开始 结束）<textarea v-model="sections" placeholder="1 08:00 08:50" required rows="6"/></label><p class="full muted">学校时区：Asia/Shanghai。请按学校实际作息填写。</p></template>
-<template v-if="kind==='course'"><label>课表 / 周次设置<select v-model="form.semesterId" required><option value="" disabled>选择课表</option><option v-for="s in rows.filter(r=>r.entity.kind==='semester')" :value="s.entity.id" :key="s.entity.id">{{ s.payload.name }} · 第一周 {{ s.payload.week1Monday }}</option></select><small v-if="!rows.some(r=>r.entity.kind==='semester')">请先导入课表并设置第一教学周。</small></label><label>星期<select v-model.number="form.weekday"><option v-for="(day,i) in ['一','二','三','四','五','六','日']" :key="i" :value="i+1">星期{{ day }}</option></select></label><label>开始节次<input type="number" min="1" max="100" v-model.number="form.startSection" required></label><label>结束节次<input type="number" :min="form.startSection" max="100" v-model.number="form.endSection" required></label><label class="full">教学周（逗号分隔）<input v-model="weeks" required placeholder="1,3,5,7"></label><label>教师<input v-model="form.teacher"></label></template>
-<template v-if="kind==='course_exception'"><label class="full">课程<select v-model="form.courseId" required><option value="" disabled>选择课程</option><option v-for="c in rows.filter(r=>r.entity.kind==='course')" :key="c.entity.id" :value="c.entity.id">{{ c.payload.title }}</option></select></label><label>原课次日期<input type="date" v-model="form.originalDate" required></label><label>例外类型<select v-model="form.kind"><option value="cancel">停课</option><option value="move">调课</option><option value="extra">补课</option></select></label><template v-if="form.kind!=='cancel'"><label>新日期<input type="date" v-model="form.date" required></label><label>开始时间<input type="time" v-model="form.start" required></label><label>结束时间<input type="time" v-model="form.end" required></label></template></template>
-<label v-if="kind==='task' || 'location' in form">地点<input v-model="form.location"></label>
-<label v-if="'notes' in form" class="full">备注<textarea v-model="form.notes" rows="3"/></label>
-<label v-if="'reminders' in form" class="full">{{kind==='schedule'?'开始前提醒（分钟，逗号分隔，留空不提醒）':'提醒提前分钟（逗号分隔，留空不提醒）'}}<input v-model="reminder" placeholder="10,30"><small>保存规则不代表系统通知已获授权。</small></label>
-<p v-if="error || localError" role="alert" class="full">{{ localError || error }}</p>
-<footer class="full"><button v-if="row && !resolution" type="button" class="danger" :disabled="busy" @click="remove">删除</button><button type="button" @click="emit('close')">取消</button><button class="primary" :disabled="busy">{{ busy?'保存中…':resolution?'保存并解决冲突':'保存到本机' }}</button></footer>
-</form></section></div>
+<p v-if="resolution" class="full muted">{{ t('entity.merge-hint') }}</p>
+<label v-if="'title' in form">{{ t('entity.name') }}<input v-model="form.title" :placeholder="t('entity.name-placeholder')" required autofocus></label>
+<label v-if="'name' in form">{{ t('entity.name') }}<input v-model="form.name" :placeholder="t('entity.name-placeholder')" required autofocus></label>
+<label v-if="kind==='task'">{{ t('entity.status') }}<select v-model="selectedStatus"><option value="todo">{{ t('tasks.status.todo') }}</option><option value="in_progress">{{ t('tasks.status.in-progress') }}</option><option value="done">{{ t('tasks.status.completed') }}</option></select></label>
+<template v-if="kind==='task'">
+  <label>{{ t('entity.optional-deadline') }}<input type="datetime-local" :value="local(form.due)" @input="timestamp('due',$event)"></label>
+  <details class="full editor-more"><summary>{{ t('entity.more-settings') }}</summary><div class="editor-more-fields">
+    <label>{{ t('entity.optional-start') }}<input type="datetime-local" :value="local(form.start)" @input="timestamp('start',$event)"></label>
+    <label>{{ t('entity.optional-date') }}<input type="date" v-model="form.date"><small>{{ t('entity.date-hint') }}</small></label>
+  </div></details>
 </template>
+<template v-if="kind==='schedule'">
+  <p v-if="scheduleRange?.selectedDate" class="full muted">{{ t('entity.selected-date', {date: scheduleRange.selectedDate}) }}</p>
+  <label>{{ t('entity.start-time') }}<input type="datetime-local" :value="local(form.start)" @input="timestamp('start',$event)" required></label>
+  <label>{{ t('entity.end-time') }}<input type="datetime-local" :value="local(form.end)" @input="timestamp('end',$event)" required></label>
+</template>
+<label v-if="kind==='observance'">{{ t('entity.date') }}<input type="date" v-model="form.date" required><small>{{ t('entity.observance-hint') }}</small></label>
+<p v-if="kind==='task' && activeDueEstimate(form)" class="full muted">{{ dueEstimateDetails(form) }}</p>
+<template v-if="kind==='task'">
+  <label class="full editor-check"><input type="checkbox" v-model="repeating"><span>{{ t('entity.repeating-task') }}</span></label>
+  <template v-if="repeating">
+    <label>{{ t('entity.repeat-interval') }}<input type="number" min="1" max="1000" required v-model.number="recurrence.interval"></label>
+    <label>{{ t('entity.repeat-unit') }}<select v-model="recurrence.unit"><option value="day">{{ t('common.day') }}</option><option value="week">{{ t('common.week') }}</option><option value="month">{{ t('common.month') }}</option></select></label>
+    <label>{{ t('entity.repeat-until') }}<input type="date" v-model="recurrence.until"></label>
+    <p class="full muted">{{ t('entity.repeat-hint') }}</p>
+  </template>
+</template>
+<template v-if="kind==='semester'">
+  <label>{{ t('course.first-week-monday') }}<input type="date" v-model="form.week1Monday" required></label>
+  <label>{{ t('course.week-count') }}<input type="number" min="1" max="60" v-model.number="form.weekCount" required></label>
+  <label class="full">{{ t('course.sections-table') }}<textarea v-model="sections" :placeholder="t('course.sections-placeholder')" required rows="6"/></label>
+  <p class="full muted">{{ t('course.timezone-hint') }}</p>
+</template>
+<template v-if="kind==='course'">
+  <label>{{ t('course.semester') }}<select v-model="form.semesterId" required><option value="" disabled>{{ t('course.choose-semester') }}</option><option v-for="s in rows.filter(r=>r.entity.kind==='semester')" :value="s.entity.id" :key="s.entity.id">{{ t('course.semester-option', {name: s.payload.name, date: s.payload.week1Monday}) }}</option></select><small v-if="!rows.some(r=>r.entity.kind==='semester')">{{ t('course.semester-required') }}</small></label>
+  <label>{{ t('course.day-of-week') }}<select v-model.number="form.weekday"><option v-for="(day,i) in weekdays" :key="day" :value="i+1">{{ t(`common.weekday.${day}`) }}</option></select></label>
+  <label>{{ t('course.start-section') }}<input type="number" min="1" max="100" v-model.number="form.startSection" required></label>
+  <label>{{ t('course.end-section') }}<input type="number" :min="form.startSection" max="100" v-model.number="form.endSection" required></label>
+  <label class="full">{{ t('course.weeks-input') }}<input v-model="weeks" required :placeholder="t('course.weeks-placeholder')"></label>
+  <label>{{ t('course.teacher') }}<input v-model="form.teacher"></label>
+</template>
+<template v-if="kind==='course_exception'">
+  <label class="full">{{ t('entity.kind.course') }}<select v-model="form.courseId" required><option value="" disabled>{{ t('course.choose-course') }}</option><option v-for="c in rows.filter(r=>r.entity.kind==='course')" :key="c.entity.id" :value="c.entity.id">{{ c.payload.title }}</option></select></label>
+  <label>{{ t('course.original-date') }}<input type="date" v-model="form.originalDate" required></label>
+  <label>{{ t('course.exception-type') }}<select v-model="form.kind"><option value="cancel">{{ t('course.exception.cancel') }}</option><option value="move">{{ t('course.exception.move') }}</option><option value="extra">{{ t('course.exception.extra') }}</option></select></label>
+  <template v-if="form.kind!=='cancel'">
+    <label>{{ t('course.new-date') }}<input type="date" v-model="form.date" required></label>
+    <label>{{ t('entity.start-time') }}<input type="time" v-model="form.start" required></label>
+    <label>{{ t('entity.end-time') }}<input type="time" v-model="form.end" required></label>
+  </template>
+</template>
+<label v-if="kind==='task' || 'location' in form">{{ t('entity.location') }}<input v-model="form.location"></label>
+<label v-if="'notes' in form" class="full">{{ t('entity.notes') }}<textarea v-model="form.notes" rows="3"/></label>
+<label v-if="'reminders' in form" class="full">{{ t(kind==='schedule'?'entity.schedule-reminder-minutes':'entity.reminder-minutes') }}<input v-model="reminder" :placeholder="t('entity.reminder-placeholder')"><small>{{ t('entity.reminder-hint') }}</small></label>
+<p v-if="error || localError" role="alert" class="full error">{{ localError || error }}</p>
+<footer class="full"><button v-if="row && !resolution" type="button" class="danger" :disabled="busy" @click="remove">{{ t('common.delete') }}</button><button type="button" @click="emit('close')">{{ t('common.cancel') }}</button><button class="primary" :disabled="busy">{{ t(busy?'common.saving':resolution?'entity.save-resolve':'entity.save-local') }}</button></footer>
+</form>
+</section>
+</div>
+</template>
+
+<style scoped>
+.editor-more-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-lg);
+  padding-top: var(--space-lg);
+}
+.editor-more summary {
+  min-height: var(--height-md);
+  padding-block: var(--space-sm);
+  cursor: pointer;
+  color: var(--color-text-primary);
+}
+.entity-editor .editor-check {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-md);
+  min-height: var(--height-md);
+}
+.editor-form label,
+.editor-more-fields > label {
+  min-width: 0;
+}
+.editor-form input,
+.editor-form select,
+.editor-form textarea {
+  min-width: 0;
+  max-width: 100%;
+}
+@media (max-width: 640px) {
+  .editor-more-fields { grid-template-columns: minmax(0, 1fr); }
+  .editor-more summary, .entity-editor .editor-check { min-height: var(--height-lg); }
+}
+</style>

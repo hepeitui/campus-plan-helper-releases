@@ -1,3 +1,4 @@
+import { t } from '../../i18n'
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { commonFestivals } from './festivals'
 
@@ -113,10 +114,10 @@ function parseIcs(text: string, source: string): Holiday[] {
 }
 
 export function parseHolidayPayload(text: string, source: string, contentType = ''): Holiday[] {
-  if (text.length > MAX_BYTES) throw new Error('Holiday source exceeds the 2 MB limit')
+  if (text.length > MAX_BYTES) throw new Error(t('holidays.errors.too-large'))
   const likelyJson = contentType.includes('json') || /^[\s]*[\[{]/.test(text)
   const result = likelyJson ? parseJson(JSON.parse(text), source) : parseIcs(text, source)
-  if (!result.length) throw new Error('No valid holidays found')
+  if (!result.length) throw new Error(t('holidays.errors.no-valid-dates'))
   return result
 }
 
@@ -129,7 +130,7 @@ async function readSource(source: string, fetcher?: typeof fetch): Promise<Holid
     return parseHolidayPayload(response.body, source, response.contentType)
   }
   const response = await (fetcher ?? fetch)(source, { headers: { Accept: 'application/json, text/calendar' } })
-  if (!response.ok) throw new Error(`Holiday source returned HTTP ${response.status}`)
+  if (!response.ok) throw new Error(t('holidays.errors.http', { status: response.status }))
   return parseHolidayPayload(await response.text(), source, response.headers.get('content-type') ?? '')
 }
 
@@ -166,11 +167,11 @@ export async function syncHolidaySources(state: HolidaySyncState, fetcher?: type
       if (!current()) return state
       try {
         const source = validateHolidaySourceUrl(candidate)
-        if (!source) throw new Error('Source URL must be HTTPS without credentials, query, or fragment')
+        if (!source) throw new Error(t('holidays.errors.invalid-url'))
         const rows = await readSource(source, fetcher)
         const expectedYear = defaults ? candidate.slice(-9, -5) : null
         const holidays = expectedYear ? rows.filter(row => row.date.startsWith(`${expectedYear}-`)) : rows
-        if (!holidays.length) throw new Error('No valid holidays found for requested year')
+        if (!holidays.length) throw new Error(t('holidays.errors.no-year-dates'))
         merged.push(...holidays)
         loaded = true
         break
@@ -185,7 +186,7 @@ export async function syncHolidaySources(state: HolidaySyncState, fetcher?: type
   const now = new Date().toISOString()
   const holidays = [...new Map(merged.map(item => [`${item.date}:${item.name}`, item])).values()].slice(0, MAX_HOLIDAYS)
   const next: HolidaySyncState = failure || !holidays.length
-    ? { ...state, sourceUrl, lastError: failure || 'Holiday source returned no data', lastCheckedAt: now, checkedSourceUrl }
+    ? { ...state, sourceUrl, lastError: failure || t('holidays.errors.no-data'), lastCheckedAt: now, checkedSourceUrl }
     : { ...state, sourceUrl, holidays, lastSuccess: now, lastError: null, lastCheckedAt: now, checkedSourceUrl }
   saveHolidaySyncState(next, storage)
   return next
