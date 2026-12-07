@@ -1,5 +1,10 @@
+/*
+ * 把持久化工作区投影为可展示的课程、任务、日程、纪念日与冲突及依赖问题。
+ * 比较因果头的实际内容并按父子依赖解析，展开有效课次，再提供任务分组与时间线。
+ * 分歧版本不擅自取值，展示过滤不删除保存记录，预计截止说明仅在原边界未变时有效。
+ */
 import { t } from '../../i18n'
-import type { Entity, Workspace } from '../native'
+import type { Entity, Workspace } from './contracts'
 import { expandCourse, shanghaiDate, type Semester, type CoursePattern, type CourseException, type CourseOccurrence } from './academic'
 
 export type ReminderRule = { minutesBefore: number }

@@ -1,3 +1,5 @@
+// 验证重复任务按原始日期锚点展开，并在日历、列表和今日视图共享边界语义。
+// 覆盖月末不漂移、长跨度跳转、跨日起止与单次完成历史，不无限展开历史待办。
 import { describe, expect, it } from 'vitest'
 import type { Task } from '../../shared/domain/workspace'
 import { taskGroups, taskTimeline } from '../../shared/domain/workspace'

@@ -1,3 +1,5 @@
+// Android 仪器测试覆盖无 Activity 的 JNI 后台入口、联网门禁、取消及通知权限拒绝。
+// 工作区相关用例共用进程内隔离沙箱，确认缺少已保存授权时失败且不创建用户工作区。
 package org.personal.campusplanner
 
 import android.content.Context

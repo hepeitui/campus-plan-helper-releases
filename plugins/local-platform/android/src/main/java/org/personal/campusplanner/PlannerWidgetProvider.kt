@@ -1,3 +1,5 @@
+// 接收课程与任务桌面小组件的生命周期、尺寸变化及手动刷新广播。
+// 将事件统一交给调度器协调刷新和周期任务，本层不直接读取工作区或写入业务数据。
 package org.personal.campusplanner
 
 import android.appwidget.AppWidgetManager

@@ -1,3 +1,5 @@
+// 将个人纪念日投影为全天日历事件并附带可编辑实体身份。
+// 通过领域对象筛选可见日期与边界模式，不补造时间或任务完成状态。
 import type { EventInput } from '@fullcalendar/core'
 import type { Observance } from '../../shared/domain/workspace'
 import { ObservanceItem } from '../../shared/domain/planning'

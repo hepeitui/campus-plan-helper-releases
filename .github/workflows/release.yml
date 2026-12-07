@@ -1,3 +1,5 @@
+# 自动化构建签名 Windows 安装包和 Android APK，并将产物与更新清单附到草稿发布。
+# 先校验版本及更新地址，Android 使用正式签名并在结束时清理临时密钥；不自动公开草稿。
 name: Signed Windows and Android release
 
 on:

@@ -1,3 +1,5 @@
+// 本机身份与安全凭据存储抽象：按平台选择后端，并为工作区提供独立凭据命名空间。
+// 桌面使用系统保护与原子替换保存，Android 委托 JNI 后端；敏感缓冲按既有策略清零。
 use crate::local_store::Identity;
 use sha2::{Digest, Sha256};
 use std::{path::{Path, PathBuf}, sync::Arc};

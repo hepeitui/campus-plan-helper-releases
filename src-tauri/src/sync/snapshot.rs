@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+// 可迁移工作区快照：校验格式、实体身份和版本集合，并规范化历史实体表示。
+// 从工作区导出业务版本而非设备私密设置，迁移保留原身份、墓碑及并发关系。
 use crate::{local_store::{validation, StoreError},model::{EntityKind,Version,Workspace}};
 use serde::{Deserialize,Serialize};
 use std::collections::BTreeSet;

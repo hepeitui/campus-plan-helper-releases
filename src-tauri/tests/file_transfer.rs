@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+// 离线记录包覆盖回归：在临时 SQLite 与合成凭据后端上执行导出、解析和完整替换。
+// 验证遗漏删除、学习通过滤、身份保留、过期预览、失败回滚及日程提醒更新边界。
 use campus_planner_lib::{backup::{format::{self,TransferCredentials},restore},local_store::{Identity,LocalStore},model::{Command,EntityKind},native_storage::{NativeStorage,SecureVault,StorageError},sync::snapshot::SyncSnapshot};
 use serde_json::json;
 use std::{collections::HashMap,path::Path,sync::{Arc,Mutex,atomic::{AtomicBool,AtomicUsize,Ordering}}};

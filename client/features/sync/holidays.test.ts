@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+// 验证节假日 JSON、ICS、默认来源回退及原生和浏览器传输选择。
+// 覆盖跨年缓存、手动强刷、失败保留旧数据与常见节日合并，不把未发布年份视为全量失败。
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { emptyHolidaySyncState, holidaySourceUrls, loadHolidaySyncState, parseHolidayPayload, syncHolidaySources, type HolidaySyncState } from './holidays'
 const native = vi.hoisted(() => ({ available: false, invoke: vi.fn() }))

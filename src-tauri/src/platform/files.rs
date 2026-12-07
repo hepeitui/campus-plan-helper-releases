@@ -1,3 +1,5 @@
+// 记录包文件平台适配：处理本人选择文件的读取、桌面保存与 Android 分享流程。
+// 读取和写出前限制文件大小，复用原子写入及平台接口，不把任意文件能力暴露给网页。
 use super::PlatformError;
 use crate::native_storage::atomic_write;
 #[cfg(not(target_os="android"))]

@@ -1,3 +1,5 @@
+// 按年份生成常见公历、农历及浮动纪念日，补充法定假期来源。
+// 农历依赖固定库算法而非宿主日历，排除闰月重复；这些日期不代表调休安排。
 import { t } from '../../i18n'
 import { Lunar } from 'lunar-typescript'
 import type { Holiday } from './holidays'

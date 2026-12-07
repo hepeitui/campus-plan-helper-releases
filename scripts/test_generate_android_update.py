@@ -1,3 +1,5 @@
+# 验证 Android 更新清单生成的产物一致性与拒绝边界。
+# 使用临时 APK 和合成签名格式覆盖摘要、版本、下载地址及签名身份，不代替客户端密码学验签。
 import base64
 import hashlib
 import importlib.util

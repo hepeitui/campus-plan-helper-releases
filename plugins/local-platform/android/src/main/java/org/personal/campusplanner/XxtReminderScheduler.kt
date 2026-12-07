@@ -1,3 +1,5 @@
+// 适配 Android 通知频道、权限状态和按工作区区分的提醒闹钟。
+// 精确闹钟需系统授权，否则使用非精确调度；通知实际提交前再次检查权限并返回结果。
 package org.personal.campusplanner
 
 import android.Manifest

@@ -1,3 +1,5 @@
+// 前台学习通读取进度观察：为单次调用维护阶段、计数、取消和脱敏失败信息。
+// 通过观察者转发更新，并隔离并发或过期调用，避免把后台读取冒充当前前台进度。
 //! Per-invocation, non-sensitive foreground read observation.
 use serde::Serialize;
 use std::sync::{Arc,Mutex};

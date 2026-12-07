@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+// 历史备份工作流回归：用临时数据库验证冻结快照、修订失效和本机身份保留。
+// 同时约束异步恢复接口可供原生执行器调度，全部使用合成任务与独立目录。
 use campus_planner_lib::{backup::format::{seal_backup,open_backup},local_store::{Identity,LocalStore,StoreError},model::{Command,EntityKind},sync::snapshot::SyncSnapshot};
 use serde_json::json;
 use uuid::Uuid;

@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
+// 验证学习通登录、范围预览、确认加入、自动读取授权及本地状态刷新交互。
+// 以可控异步响应覆盖凭据清理、取消、工作区及修订隔离，只有持久化成功才报告新增。
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createApp, nextTick, ref, type App } from 'vue'
 import XxtSourceActions from './XxtSourceActions.vue'
-import type { Entity } from '../../shared/native'
+import type { Entity } from '../../shared/domain/contracts'
 const mocks = vi.hoisted(() => ({ available: true, cancel: vi.fn(), apply: vi.fn(), preview: vi.fn(), connect: vi.fn(), status: vi.fn(), configure: vi.fn(), disconnect: vi.fn(), adopt: vi.fn(), listen: vi.fn(), automation: vi.fn(), configureAutomation: vi.fn(), permission: vi.fn(), settings: vi.fn(), launch: vi.fn() }))
 const currentWorkspace = ref<{ workspaceId: string; workspaceRevision: number; entities?: Entity[] }>({ workspaceId: 'workspace', workspaceRevision: 1 })
 vi.mock('../../shared/state/workspace', () => ({ useWorkspace: () => ({ workspace: currentWorkspace, adopt: mocks.adopt }) }))

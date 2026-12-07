@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+// 原生领域与 IPC 数据契约：定义实体种类、因果版本、工作区、提交命令及导入预览。
+// 序列化字段与历史兼容设置在此统一约定，版本载荷保留 JSON 表达以供类型校验。
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;

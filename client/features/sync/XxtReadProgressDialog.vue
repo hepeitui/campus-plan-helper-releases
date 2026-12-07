@@ -1,4 +1,6 @@
 <script setup lang="ts">
+// 依据共享读取状态展示学习通阶段、计数、耗时和结果提示。
+// 取消须等待原生结算，保存中禁止关闭；切换工作区隐藏旧状态并清理计时器。
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { vDialog } from '../../shared/directives/dialog'
 import { useWorkspace } from '../../shared/state/workspace'

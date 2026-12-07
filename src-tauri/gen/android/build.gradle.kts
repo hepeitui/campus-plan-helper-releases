@@ -1,3 +1,5 @@
+// 配置 Android 工程共用的 Gradle、Kotlin 构建插件与依赖仓库。
+// clean 任务仅移除工程 build 产物，不删除工程源码或平台插件。
 buildscript {
     repositories {
         google()

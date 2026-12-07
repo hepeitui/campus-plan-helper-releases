@@ -1,35 +1,29 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type Directive } from 'vue'
+/*
+ * 装配日历、任务、设置及教务操作浮窗，协调创建、编辑、导入和冲突处理。
+ * 通过工作区投影与各功能控制器连接界面；引导和原生恢复各自管理生命周期，
+ * 业务保存仍走工作区命令，切换工作区时清理尚未提交的界面草稿。
+ */
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { isTauri } from '@tauri-apps/api/core'
-import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import FullCalendar from '@fullcalendar/vue3'
-import timeGridPlugin from '@fullcalendar/timegrid'
-import dayGridPlugin from '@fullcalendar/daygrid'
-import interactionPlugin from '@fullcalendar/interaction'
-import zhCn from '@fullcalendar/core/locales/zh-cn'
-import luxonPlugin from '@fullcalendar/luxon3'
-import type { CalendarOptions, EventContentArg, EventInput } from '@fullcalendar/core'
-import { loadWorkspace, type EntityKind, type Workspace } from '../shared/native'
-import { xxtAutomationStatus } from '../features/sync/xxt-native'
-import { activeDueEstimate, dueEstimateDetails, projectWorkspace, taskGroups, taskTimeline } from '../shared/domain/workspace'
-import { dateDay, shanghaiDate } from '../shared/domain/academic'
+import type { EntityKind } from '../shared/domain/contracts'
+import { activeDueEstimate, dueEstimateDetails, projectWorkspace } from '../shared/domain/workspace'
 import type { CourseOccurrence } from '../shared/domain/academic'
 import { refreshSources } from '../features/sync/refresh'
 import { calendarTaskRange, cancelCourseOccurrence, type TaskRange } from '../features/calendar/calendar-actions'
-import { taskCalendarEvents } from '../features/tasks/task-calendar'
-import { scheduleCalendarEvents } from '../features/calendar/schedule-calendar'
-import { holidayCalendarEvents } from '../features/calendar/holiday-calendar'
-import { observanceCalendarEvents } from '../features/calendar/observance-calendar'
 import { acquireHolidayController } from '../features/sync/holiday-controller'
+import { useCalendarWorkspace } from '../features/calendar/calendar-workspace'
+import { useNativeWorkspaceLifecycle } from './workspace-lifecycle'
+import { useAppOnboarding, type OnboardingPage } from './onboarding'
 const { controller: holidays, release: releaseHolidays } = acquireHolidayController()
 function resumeHolidays() { if (!schoolControlsWindow && document.visibilityState === 'visible') void holidays.refresh() }
 onMounted(() => { if (schoolControlsWindow) return; void holidays.refresh(); document.addEventListener('visibilitychange', resumeHolidays); window.addEventListener('focus', resumeHolidays) })
 onBeforeUnmount(() => { document.removeEventListener('visibilitychange', resumeHolidays); window.removeEventListener('focus', resumeHolidays); releaseHolidays() })
-import { tasksForList } from '../features/tasks/task-recurrence'
 import type { TaskOccurrence } from '../shared/domain/workspace'
 import { vDialog } from '../shared/directives/dialog'
 import { useWorkspace, type Row } from '../shared/state/workspace'
-import EntityEditor from '../shared/components/EntityEditor.vue'
+import EntityEditor from '../features/editor/EntityEditor.vue'
 import TaskViews from '../features/tasks/TaskViews.vue'
 import SettingsView from '../features/settings/SettingsView.vue'
 import FileImportDialog from '../features/import/FileImportDialog.vue'
@@ -55,59 +49,14 @@ const nativeShell = isTauri()
 
 const {workspace,rows,conflicts,busy,error,refresh,resolve,save,adopt}=useWorkspace()
 const display=ref<Record<string,boolean>>({})
-const onboardingVisible=ref(false)
 try { display.value=JSON.parse(localStorage.getItem('campus-planner-display')||'{}') } catch {}
 const schoolControlsWindow=typeof window!=='undefined' && new URLSearchParams(window.location.search).has('school-import-controls')
 function setDisplay(key:string,value:boolean){display.value={...display.value,[key]:value};localStorage.setItem('campus-planner-display',JSON.stringify(display.value))}
-const page=ref<'calendar'|'tasks'|'settings'>('calendar')
-type OnboardingPage = 'calendar' | 'tasks' | 'settings'
-type OnboardingResult = 'completed' | 'dismissed' | 'interrupted'
-const onboardingKey = 'campus-planner-onboarding-dismissed'
-let onboardingDismissed = false
-try { onboardingDismissed = Boolean(localStorage.getItem(onboardingKey)) } catch {}
-let autoGuideAttempted = false
-let appMounted = false
-let returnPage: typeof page.value = 'calendar'
-let returnFocus: HTMLElement | undefined
-function tryStartOnboarding(): void {
- if (!appMounted || appDisposed || schoolControlsWindow || !workspace.value || busy.value || onboardingDismissed || autoGuideAttempted) return
- autoGuideAttempted = true
- startOnboarding()
-}
-function startOnboarding(): void {
- if (appDisposed || !workspace.value || schoolControlsWindow || onboardingVisible.value) return
- returnPage = page.value
- returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : undefined
- onboardingVisible.value = true
-}
-async function prepareOnboardingPage(target: OnboardingPage): Promise<void> {
- if (appDisposed || !workspace.value || schoolControlsWindow || !onboardingVisible.value) throw new Error(t('workspace.native-required'))
- page.value = target
- await nextTick()
- if (appDisposed || !workspace.value || !onboardingVisible.value) throw new Error(t('common.error'))
-}
-function finishOnboarding(reason: OnboardingResult): void {
- onboardingVisible.value = false
- if (reason === 'interrupted') return
- onboardingDismissed = true
- try { localStorage.setItem(onboardingKey, '1') } catch {}
- page.value = reason === 'completed' ? 'calendar' : returnPage
- void nextTick().then(() => {
-  if (appDisposed || onboardingVisible.value) return
-  const original = returnFocus
-  const target = original?.isConnected && original !== document.body
-   ? original
-   : page.value === 'settings'
-    ? document.querySelector<HTMLElement>('[data-onboarding-replay]')
-    : document.querySelector<HTMLElement>('nav [aria-current="page"]')
-  target?.focus()
- })
-}
-watch([workspace, busy], tryStartOnboarding, { flush:'post' })
+const page=ref<OnboardingPage>('calendar')
 const editor=ref<{kind:EntityKind;row?:Row;resolution?:boolean;taskRange?:TaskRange;scheduleRange?:{start?:string|null;end?:string|null;selectedDate?:string|null};occurrenceKey?:string}>()
 const creation=ref<{range?:TaskRange}>()
 function chooseCreation(range?:TaskRange) { if(editor.value)return;calendarDetail.value=undefined;creation.value={range} }
-function cancelCreation() { creation.value=undefined;calendar.value?.getApi().unselect() }
+function cancelCreation() { creation.value=undefined;clearSelection() }
 function createSelected(kind:'task'|'schedule'|'observance') {
  const range=creation.value?.range
  creation.value=undefined
@@ -119,10 +68,10 @@ function createSelected(kind:'task'|'schedule'|'observance') {
 const importOpen=ref(false)
 const syncingNow=ref(false),syncNotice=ref('')
 async function manualSync(){if(syncingNow.value)return;syncingNow.value=true;syncNotice.value=t('refresh.running');try{const results=await refreshSources();await refresh();syncNotice.value=results.map(result=>result.message).join('；')}catch{syncNotice.value=t('refresh.failed')}finally{syncingNow.value=false}}
-const calendarCoursesOnly=ref(false)
-const calendarTasksOnly=ref(false)
-const calendarBoundariesOnly=ref(false)
-const calendarObservancesOnly=ref(false)
+const { ready }=useNativeWorkspaceLifecycle({schoolControlsWindow,workspace,refresh,adopt,syncNotice})
+const { onboardingVisible, startOnboarding, prepareOnboardingPage, finishOnboarding }=useAppOnboarding({
+ workspace,busy,page,ready,schoolControlsWindow,
+})
 const readonlyObservance=ref<{title:string;date:string}>()
 const calendarDetail=ref<{ row:Row; occurrence:CourseOccurrence; exception?:Row }>()
 const calendarActionError=ref('')
@@ -134,7 +83,7 @@ function newCalendarEvent(start:string,end?:string,allDay=false) {
 function closeEditor() {
  editor.value=undefined
  calendarDetail.value=undefined
- calendar.value?.getApi().unselect()
+ clearSelection()
 }
 function openCalendarDetail(id:string,occurrence?:CourseOccurrence,occurrenceKey?:string) {
  const row=rows.value.find(r=>r.entity.id===id)
@@ -162,167 +111,31 @@ async function deleteCalendarDetail() {
  } catch(cause) { calendarActionError.value=String(cause) }
 }
 const projection=computed(()=>workspace.value?projectWorkspace(workspace.value):null)
-const listTasks=computed(()=>tasksForList(projection.value?.tasks ?? [],new Date()).filter(task=>task.status!=='done'))
-const todayTasks=computed(()=>taskGroups(listTasks.value,new Date()).today)
-const unscheduledTasks=computed(()=>taskTimeline(listTasks.value).unscheduled)
-const calendar=ref<InstanceType<typeof FullCalendar>>()
-const calendarTitle=ref(''),view=ref(typeof window!=='undefined'&&window.matchMedia('(max-width: 640px)').matches?'timeGridDay':'timeGridWeek')
-const calendarHeight = ref(Math.min(560,Math.max(360,window.innerHeight-350)))
-const rangeStart = ref(shanghaiDate(new Date()))
-const rangeEnd = ref(shanghaiDate(new Date()))
-const teachingWeekLabels = computed(() => (projection.value?.semesters ?? []).map(semester => {
-  const week = Math.floor((dateDay(rangeStart.value)-dateDay(semester.week1Monday))/7)+1
-  if(view.value==='dayGridMonth') {
-    const lastWeek = Math.floor((dateDay(rangeEnd.value)-1-dateDay(semester.week1Monday))/7)+1
-    const first = Math.max(1,week), last = Math.min(semester.weekCount,lastWeek)
-    return t('calendar.semester-week',{name:semester.name,week:lastWeek<1?t('calendar.not-started'):week>semester.weekCount?t('calendar.ended'):first===last?t('calendar.week-number',{week:first}):t('calendar.week-range',{first,last})})
-  }
-  return t('calendar.semester-week',{name:semester.name,week:week<1?t('calendar.not-started'):week>semester.weekCount?t('calendar.ended'):t('calendar.week-number',{week})})
-}))
-function resizeCalendarViewport() {
-  calendarHeight.value = Math.min(560,Math.max(360,window.innerHeight-350))
-}
-onMounted(() => { if (!schoolControlsWindow) window.addEventListener('resize',resizeCalendarViewport) })
-let calendarResizeObserver: ResizeObserver | undefined
-let resizeFrame = 0
-watch(calendar, instance => {
-  calendarResizeObserver?.disconnect()
-  if (!instance || !(instance.$el instanceof HTMLElement)) return
-  let previousWidth = -1
-  calendarResizeObserver = new ResizeObserver(entries => {
-    const width = entries[0]?.contentRect.width
-    if (width === undefined || width === previousWidth) return
-    previousWidth = width
-    cancelAnimationFrame(resizeFrame)
-    resizeFrame = requestAnimationFrame(() => instance.getApi().updateSize())
-  })
-  calendarResizeObserver.observe(instance.$el)
-}, { flush:'post' })
-onBeforeUnmount(() => {
-  calendarResizeObserver?.disconnect()
-  window.removeEventListener('resize',resizeCalendarViewport)
-  cancelAnimationFrame(resizeFrame)
+const {
+ calendar, calendarTitle, view,
+ calendarCoursesOnly, calendarTasksOnly, calendarBoundariesOnly, calendarObservancesOnly,
+ teachingWeekLabels, todayTasks, unscheduledTasks,
+ options, setView, move, calendarEventKind, vCalendarEventDetails, clearSelection,
+}=useCalendarWorkspace({
+ projection,
+ holidays:holidays.state,
+ schoolControlsWindow,
+ onCreate:newCalendarEvent,
+ onOpen:openCalendarDetail,
+ onReadonlyObservance:value=>{readonlyObservance.value=value},
 })
 const nav=computed(()=>[{id:'calendar',label:t('nav.calendar'),path:'M4 5h16v16H4z M8 3v4m8-4v4M4 10h16'},{id:'tasks',label:t('nav.tasks'),path:'m4 6 2 2 4-4m2 3h8M4 14h4m4 0h8M4 20h4m4 0h8'},{id:'settings',label:t('nav.settings'),path:'M4 7h16M4 17h16M8 4v6m8 4v6'}] as const)
 const visibleNav=nav
 function edit(kind:EntityKind,row?:Row,occurrenceKey?:string){if(!row && (kind==='task'||kind==='schedule'||kind==='observance')){chooseCreation();return}editor.value={kind,row,occurrenceKey}}
 function editTask(task:TaskOccurrence){const row=rows.value.find(r=>r.entity.id===task.entityId);if(row)edit('task',row,task.occurrenceKey)}
 function openId(id:string){const row=rows.value.find(r=>r.entity.id===id);if(row)edit(row.entity.kind,row)}
-function courseMetadata(course:{teacher?:unknown;location?:unknown;importDetails?:unknown}) {
- const text=(value:unknown):value is string=>typeof value==='string' && !!value.trim()
- const normalize=(value:string)=>value.replace(/\s+/g,' ').trim()
- const original=text(course.importDetails)?course.importDetails:''
- const normalized=normalize(original)
- const extra=[course.teacher,course.location].filter(text).filter(value=>!normalized.includes(normalize(value)))
- return [original,...extra.filter((value,index,values)=>values.findIndex(other=>normalize(other)===normalize(value))===index)].filter(Boolean).join(' · ')
-}
-// Assign the full course set, never the visible occurrences; navigation cannot recolour a course.
-const coursePalette=computed(()=>{
- const palette=new Map<string,number>()
- const usage=Array<number>(6).fill(0)
- const courses=[...(projection.value?.courses??[])].sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0)
- for(const course of courses) {
-  let hash=2166136261
-  for(let index=0;index<course.id.length;index++) hash=Math.imul(hash^course.id.charCodeAt(index),16777619)
-  let slot=(hash>>>0)%usage.length
-  for(let offset=1;offset<usage.length;offset++) {
-   const candidate=((hash>>>0)+offset)%usage.length
-   if(usage[candidate]!<usage[slot]!) slot=candidate
-  }
-  usage[slot]!++
-  palette.set(course.id,slot+1)
- }
- return palette
-})
-function calendarEventKind(event:EventContentArg['event']) {
- const kind=event.extendedProps.entityKind
- return kind==='course'||kind==='task'||kind==='observance'?kind:'neutral'
-}
-const courseCalendarEvents=computed(()=> (projection.value?.occurrences??[]).flatMap<EventInput>(o=>{
- const details={entityId:o.courseId,entityKind:'course',courseColor:coursePalette.value.get(o.courseId),occurrence:o,metadata:courseMetadata(o)}
- if(calendarBoundariesOnly.value) return (['start','end'] as const).filter(boundary=>Date.parse(o[boundary])>=Date.parse(rangeStart.value) && Date.parse(o[boundary])<Date.parse(rangeEnd.value)).map(boundary=>({
-  id:`${o.id}/${boundary}`,title:o.title,start:o[boundary],classNames:['course-event','calendar-point'],extendedProps:{...details,boundary,actualTime:t(boundary==='start'?'calendar.start-time':'calendar.end-time',{time:o[boundary].slice(11,16)})}
- }))
- return [{id:o.id,title:o.title,start:o.start,end:o.end,classNames:['course-event'],extendedProps:{...details,actualTime:`${o.start.slice(11,16)}–${o.end.slice(11,16)}`}}]
-}))
-function updateCalendarEventDetails(el:HTMLElement, info:Pick<EventContentArg,'event'|'timeText'>) {
- const kind=calendarEventKind(info.event)
- const palette=kind==='course' && info.event.extendedProps.courseColor
- el.dataset.eventKind=kind
- if(palette) el.dataset.courseColor=String(palette)
- else delete el.dataset.courseColor
- const token=palette?`course-${palette}`:kind==='neutral'?'personal':kind
- // Replace adapter inline colours here too; CSS variables alone cannot override inline fills.
- el.style.backgroundColor=`var(--color-${token}-${kind==='neutral'?'background':'bg'})`
- el.style.borderColor=`var(--color-${token}-border)`
- el.style.color=`var(--color-${token}-${kind==='neutral'?'ink':'text'})`
- const details=[info.event.title,info.event.extendedProps.actualTime || info.timeText,info.event.extendedProps.metadata,info.event.extendedProps.location].filter(Boolean).join(' / ')
- el.title=details
- el.setAttribute('aria-label',details)
-}
-const vCalendarEventDetails:Directive<HTMLElement,EventContentArg>={
- updated(el,{value}) { const event=el.closest<HTMLElement>('.fc-event');if(event)updateCalendarEventDetails(event,value) },
-}
-const options=computed<CalendarOptions>(()=>({
- plugins:[timeGridPlugin,dayGridPlugin,interactionPlugin,luxonPlugin],timeZone:'Asia/Shanghai',locale:zhCn,initialView:view.value,views:{dayGridMonth:{dayMaxEvents:2,moreLinkClick:'popover',eventDisplay:'block',dayHeaderFormat:{weekday:'short'}}},headerToolbar:false,firstDay:1,allDaySlot:true,nowIndicator:true,height:calendarHeight.value,handleWindowResize:true,scrollTime:calendarBoundariesOnly.value?'00:00:00':'08:00:00',slotMinTime:'00:00:00',slotMaxTime:'24:00:00',slotDuration:'00:30:00',snapDuration:'00:30:00',slotLabelInterval:'01:00:00',slotLabelFormat:{hour:'2-digit',minute:'2-digit',hour12:false},dayHeaderFormat:{weekday:'short',month:'numeric',day:'numeric'},selectable:true,selectMinDistance:8,editable:false,selectAllow:info=>info.start.getTime()!==info.end.getTime(),
- slotEventOverlap:false,eventMaxStack:2,moreLinkClick:'popover',eventMinHeight:44,eventShortHeight:44,
- // FullCalendar needs a layout span for points; never turn a missing end into an hour-long block.
- defaultTimedEventDuration:'00:00:01',
- eventOrder:'holidayOrder,start,-duration,allDay,title',eventOrderStrict:true,
- events:[...(!calendarTasksOnly.value && !calendarCoursesOnly.value && !calendarBoundariesOnly.value && holidays.state.value.enabled ? holidayCalendarEvents(holidays.state.value.holidays,{start:rangeStart.value,end:rangeEnd.value}) : []),...(!calendarTasksOnly.value && !calendarCoursesOnly.value ? observanceCalendarEvents(projection.value?.observances??[],{range:{start:rangeStart.value,end:rangeEnd.value},boundariesOnly:calendarBoundariesOnly.value}) : []),...(!calendarTasksOnly.value && !calendarObservancesOnly.value ? courseCalendarEvents.value : []),...(!calendarTasksOnly.value && !calendarObservancesOnly.value ? scheduleCalendarEvents(projection.value?.schedules??[],{range:{start:rangeStart.value,end:rangeEnd.value},boundariesOnly:calendarBoundariesOnly.value}) : []),...(!calendarCoursesOnly.value && !calendarObservancesOnly.value ? taskCalendarEvents(projection.value?.tasks??[],{range:{start:rangeStart.value,end:rangeEnd.value},boundariesOnly:calendarBoundariesOnly.value}) : [])],
- dateClick:info=>newCalendarEvent(info.dateStr,undefined,info.allDay),
- select:info=>newCalendarEvent(info.startStr,info.endStr,info.allDay),
- eventClick:info=>{if(info.event.extendedProps.holiday)readonlyObservance.value={title:info.event.title,date:info.event.startStr.slice(0,10)};else openCalendarDetail(String(info.event.extendedProps.entityId),info.event.extendedProps.occurrence,info.event.extendedProps.occurrenceKey)},
- eventDidMount:info=>{
-   updateCalendarEventDetails(info.el,info)
-   info.el.tabIndex=0
-   info.el.setAttribute('role','button')
-   info.el.addEventListener('keydown',event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();if(info.event.extendedProps.holiday)readonlyObservance.value={title:info.event.title,date:info.event.startStr.slice(0,10)};else openCalendarDetail(String(info.event.extendedProps.entityId),info.event.extendedProps.occurrence,info.event.extendedProps.occurrenceKey)}})
- },
- datesSet:info=>{calendarTitle.value=info.view.title;rangeStart.value=shanghaiDate(info.view.activeStart);rangeEnd.value=shanghaiDate(info.view.activeEnd)},
-}))
-function setView(value:string){view.value=value;calendar.value?.getApi().changeView(value)}
-function move(direction:number){if(direction===0)calendar.value?.getApi().today();else if(direction<0)calendar.value?.getApi().prev();else calendar.value?.getApi().next()}
 async function chooseVersion(entity:NonNullable<typeof workspace.value>['entities'][number],index:number){const version=entity.versions[index];if(!version)return;if(confirm(t('workspace.confirm-version')))await resolve({id:entity.id,kind:entity.kind,deleted:version.deleted,payload:version.payload},entity.revision)}
 function mergeVersion(entity:NonNullable<typeof workspace.value>['entities'][number],index:number) {
  const version=entity.versions[index]
  if(!version || version.deleted || !version.payload)return
  editor.value={kind:entity.kind,row:{entity:{...entity},payload:version.payload},resolution:true}
 }
-onMounted(async() => {
- if (schoolControlsWindow) return
- appMounted = true
- await refresh()
- if (appDisposed) return
- tryStartOnboarding()
-})
-let unlistenXxt: UnlistenFn | undefined
-let appDisposed = false
-let foregroundLoading = false
-async function resumeNativeWorkspace() {
- if (schoolControlsWindow || !isTauri() || document.visibilityState !== 'visible' || appDisposed || foregroundLoading) return
- foregroundLoading = true
- const id = workspace.value?.workspaceId
- try {
-  const value = await loadWorkspace(id ?? '')
-  const current = workspace.value
-  if (!appDisposed && (current?.workspaceId === id) && (!current || (value.workspaceId === current.workspaceId && value.workspaceRevision >= current.workspaceRevision))) adopt(value)
-  await xxtAutomationStatus(value.workspaceId)
- } catch (cause) { if (!appDisposed) syncNotice.value = t('refresh.resume-failed',{error:String(cause)}) }
- finally { foregroundLoading = false }
-}
-onMounted(() => {
- if (schoolControlsWindow || !isTauri()) return
- document.addEventListener('visibilitychange', resumeNativeWorkspace)
- window.addEventListener('focus', resumeNativeWorkspace)
- void listen<{workspace:Workspace}>('xxt-sync-updated', ({payload}) => {
-  const current = workspace.value
-  if (!appDisposed && current && payload.workspace.workspaceId === current.workspaceId && payload.workspace.workspaceRevision >= current.workspaceRevision) adopt(payload.workspace)
- }).then(unlisten => { if (appDisposed) unlisten(); else unlistenXxt = unlisten })
- .catch(() => { syncNotice.value = t('refresh.xxt-listener-unavailable') })
-})
-onBeforeUnmount(() => { document.removeEventListener('visibilitychange', resumeNativeWorkspace); window.removeEventListener('focus', resumeNativeWorkspace); appMounted = false; appDisposed = true; unlistenXxt?.() })
-watch(() => workspace.value?.workspaceId, () => { onboardingVisible.value = false; closeEditor(); creation.value=undefined; importOpen.value = false })
+watch(() => workspace.value?.workspaceId, () => { closeEditor(); creation.value=undefined; importOpen.value = false })
 </script>
 
 <template>

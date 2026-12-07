@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+// 验证节假日设置的手动强制刷新、缓存保留及请求失败反馈。
+// 覆盖修改来源、停用、重置和卸载时的旧响应失效，避免写回过期结果。
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createApp, nextTick, type App } from 'vue'
 import HolidaySyncActions from './HolidaySyncActions.vue'

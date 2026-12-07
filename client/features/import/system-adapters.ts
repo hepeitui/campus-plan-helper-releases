@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Schema evidence: lingion/sleepy JwNewUrpParser, JwNewZfParser,
 // JwQzAppParser and JwKingosoftParser (GPL-3.0). Independently implemented.
-import type { ImportTable } from './index'
+// 识别四类教务数据结构，并将排课、周次与节次归一为通用导入表格。
+// 严格校验完整候选；不把协议标签或当前周快照当作完整学期课表。
+import type { ImportTable } from './table-model'
 import { parseWeeks } from '../../shared/domain/academic'
 import { t } from '../../i18n'
 

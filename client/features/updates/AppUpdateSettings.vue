@@ -1,4 +1,6 @@
 <script setup lang="ts">
+// 提供自动检查偏好、手动检查及平台适用的安装和权限恢复入口。
+// 挂载时接入共享更新控制器，组件切换不丢失既有下载或错误状态。
 import { computed, onMounted } from 'vue'
 import { appUpdates } from './update-controller'
 import { useI18n } from '../../i18n'

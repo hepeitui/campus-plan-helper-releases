@@ -1,3 +1,7 @@
+/*
+ * 判断持久化时间是否为带明确时区的 RFC3339 时刻，供任务和日程校验复用。
+ * 先限制日期时间与偏移格式，再校验日历日期和可解析性，拒绝浏览器本地时间及纯日期。
+ */
 import { dateDay } from './academic'
 
 /** Accept only explicit RFC3339 instants, never browser-local dates or times. */

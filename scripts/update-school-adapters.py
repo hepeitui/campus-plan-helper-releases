@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 """Fetch and three-way merge public upstream resources before development builds."""
+# 更新公开教务适配资源：受限下载上游快照，校验归档后按历史基线三方合并并更新清单。
+# 保留本地修改与未引用脚本，以锁和事务式写入保护失败回滚，不无条件覆盖本地适配器。
 import argparse
 import contextlib
 import hashlib

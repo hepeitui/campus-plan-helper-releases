@@ -1,3 +1,5 @@
+// 学习通只读采集客户端：在明确的 HTTPS 路由范围内读取课程、作业、考试和通知列表。
+// 校验重定向、响应边界与完整分页；不访问作答详情、提交操作或自动跟随业务操作链接。
 //! Read-only contracts adapted from DanMo661/xuexitong-cli (MIT).
 //! Source: https://github.com/DanMo661/xuexitong-cli/blob/main/xuexitong_mcp/client.py
 //! Attribution/license: licenses/xuexitong-cli-MIT.txt. These are internal, unstable APIs.

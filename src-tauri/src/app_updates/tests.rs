@@ -1,3 +1,5 @@
+// 更新信任边界回归：用合成清单、公开签名样本和本机 HTTP 服务驱动更新引擎。
+// 覆盖版本与设备筛选、下载校验、取消和安装授权，不使用应用私有签名材料。
 use super::*;
 use std::{io::{Read, Write}, net::TcpListener, sync::atomic::{AtomicBool, AtomicUsize, Ordering}};
 

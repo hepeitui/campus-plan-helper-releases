@@ -1,3 +1,5 @@
+// 教务导入窗口管理：校验学校入口，协调登录页、操作浮窗和可见课表捕获。
+// 隔离网页不持有应用调用权限；表格文本有界解析，适配候选仅供预览而不直接入库。
 //! Windows school-import webview seam.
 //!
 //! The child webview is deliberately not given an invoke handler or application
@@ -126,7 +128,6 @@ async fn disable_school_http_cache(window: &tauri::WebviewWindow) -> Result<(), 
 ///
 /// The child is intentionally not registered with the application's invoke
 /// handler, so page JavaScript cannot call privileged application commands.
-#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn open_school_import(app: AppHandle, school_key: String, entry_url: Option<String>, protocol: Option<SchoolProtocol>, adapter_id: Option<String>) -> Result<(), String> {
     if let Some(id) = &adapter_id {
         if super::school_adapter_resources::script(id).is_none() { return Err("SCHOOL_ADAPTER_NOT_FOUND".into()); }
@@ -186,7 +187,6 @@ pub async fn open_school_import(app: AppHandle, school_key: String, entry_url: O
 }
 
 /// Navigates only a known timetable route and waits for loaded table readiness.
-#[cfg_attr(feature = "desktop", tauri::command)]
 #[cfg(feature = "desktop")]
 pub async fn navigate_school_import(app: AppHandle) -> Result<(), String> {
     let entry = active_school_url().lock().map_err(|_| "SCHOOL_STATE_LOCKED".to_owned())?.clone();
@@ -225,7 +225,6 @@ pub async fn navigate_school_import(app: AppHandle) -> Result<(), String> {
 /// Cookie/cache deletion is delegated to the platform webview profile when
 /// available; Tauri 2.12 does not expose a synchronous cross-platform API for
 /// clearing it, so this command never attempts to inspect or export cookies.
-#[cfg_attr(feature = "desktop", tauri::command)]
 #[cfg(feature = "desktop")]
 pub fn close_school_import(app: AppHandle) -> Result<(), String> {
     super::school_adapter::cancel();
@@ -246,7 +245,6 @@ pub fn close_school_import(app: AppHandle) -> Result<(), String> {
 
 /// Extracts bounded visible table text from the already authenticated child webview.
 /// The browser session remains native-only; this returns table cells, never cookies.
-#[cfg_attr(feature = "desktop", tauri::command)]
 #[cfg(feature = "desktop")]
 pub async fn capture_school(app: AppHandle) -> Result<SchoolCapture, String> {
     let window = app.get_webview_window(SCHOOL_IMPORT_LABEL).ok_or("SCHOOL_WINDOW_NOT_OPEN")?;

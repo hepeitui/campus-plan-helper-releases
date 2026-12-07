@@ -1,3 +1,5 @@
+// 将日程投影为占用区间或独立起止标记，附带地点与实际时间说明。
+// 由领域对象校验真实时间，使用半开范围避免边缘重复显示。
 import type { EventInput } from '@fullcalendar/core'
 import { DateTime } from 'luxon'
 import { t } from '../../i18n'

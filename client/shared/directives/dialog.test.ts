@@ -1,4 +1,9 @@
 // @vitest-environment jsdom
+/*
+ * 覆盖弹窗键盘 Tab 顺序、不可用控件排除、焦点逃逸拦截与关闭后恢复。
+ * 挂载真实指令并模拟可见布局，检查空弹窗、动态背景及嵌套弹窗的 inert 与焦点，
+ * 尤其保证下层先卸载不会抢走顶层焦点，监听也随卸载释放。
+ */
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createApp, h, withDirectives, type App } from 'vue'
 import { vDialog } from './dialog'

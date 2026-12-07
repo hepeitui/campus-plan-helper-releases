@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+// 跨平台提醒运行时：协调数据库候选、系统调度、回调认领和通知提交。
+// 平台能力经 trait 注入；提交前复核工作区与作业状态，不将系统提交等同于横幅展示。
 use crate::{local_store::reminders::XxtAutomationSettings,workspace_runtime::WorkspaceRuntime};
 use chrono::{DateTime,Utc};
 use std::{future::Future,pin::Pin,sync::Arc};

@@ -1,6 +1,11 @@
+/*
+ * 为任务、单次日程和纪念日提供独立于持久化 DTO 的领域行为。
+ * 生成纯数据保存与删除命令，分别计算截止优先的任务边界、有效占用区间和日期可见性；
+ * 校验明确时刻或纯日期，不把任务窗口与纪念日误作日程区间。
+ */
 import { DateTime } from 'luxon'
 import { t } from '../../i18n'
-import type { Command } from '../native'
+import type { Command } from './contracts'
 import type { Task, Schedule, Observance } from './workspace'
 import { validInstant } from './instant'
 

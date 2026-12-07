@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import type { ImportPreview, Workspace } from '../../shared/native'
+// 定义学习通记录、连接、预览、保存结果和设备自动化权限的前端契约。
+// 保留来源状态及预计截止元信息，并提供不含授权或成功记录的未连接状态。
+import type { ImportPreview, Workspace } from '../../shared/domain/contracts'
 import type { DueEstimate } from '../../shared/domain/workspace'
 
 export type XxtCategory = 'assignments' | 'exams' | 'notices'

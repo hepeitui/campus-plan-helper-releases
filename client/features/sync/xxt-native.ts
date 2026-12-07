@@ -1,3 +1,5 @@
+// 封装学习通认证、预览保存、自动化授权和系统设置的原生调用。
+// 读取经独立进度通道与单飞状态管理，普通浏览器不发起缺失的原生命令。
 import { t } from '../../i18n'
 import { Channel, invoke, isTauri } from '@tauri-apps/api/core'
 import { beginXxtRead, finishXxtRead, receiveXxtReadProgress, type XxtReadProgress } from './xxt-read-progress'

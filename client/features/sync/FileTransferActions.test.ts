@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+// 验证未加密记录包导出前的隐私同意，以及预览后明确覆盖当前工作区。
+// 覆盖取消、脱敏错误、过期预览和工作区切换，确保无效结果不被采纳。
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createApp, nextTick, ref, type App } from 'vue'
 import FileTransferActions from './FileTransferActions.vue'

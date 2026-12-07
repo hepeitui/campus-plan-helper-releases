@@ -1,3 +1,5 @@
+// 将原生 JSON 快照解析为课程与任务小组件的 RemoteViews。
+// 按宿主可用高度组织条目，配置打开应用和刷新操作，并显示读取失败状态。
 package org.personal.campusplanner
 
 import android.app.PendingIntent

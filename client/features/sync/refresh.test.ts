@@ -1,3 +1,5 @@
+// 验证统一刷新入口尊重学习通授权，仅在保存成功后采纳当前工作区。
+// 检查登录失效、节假日失败及手动强刷，避免缓存存在就误报本次刷新成功。
 import { beforeEach, expect, it, vi } from 'vitest'
 import { refreshSources } from './refresh'
 import { emptyHolidaySyncState } from './holidays'

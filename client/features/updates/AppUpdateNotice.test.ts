@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+// 验证更新通知将说明作为惰性文本展示，并要求明确保存后安装动作。
+// 覆盖下载失败后的进度与设置重挂载，避免丢失错误或自动重启安装。
 import { afterEach, expect, it, vi } from 'vitest'
 import { createApp, nextTick, type App } from 'vue'
 import AppUpdateNotice from './AppUpdateNotice.vue'

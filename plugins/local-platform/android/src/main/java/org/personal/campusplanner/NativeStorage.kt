@@ -1,3 +1,5 @@
+// 管理 Android 不参与备份的应用私有目录、工作区身份与加密凭据。
+// 使用进程内和文件锁串行化身份操作，以 Keystore、认证加密及原子文件保护持久记录。
 package org.personal.campusplanner
 
 import android.content.Context

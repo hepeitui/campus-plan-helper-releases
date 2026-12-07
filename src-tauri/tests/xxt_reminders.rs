@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+// 提醒全链路回归：使用固定时间和临时数据库验证阈值计算、认领、系统投递与恢复。
+// 覆盖来源完成、日程修改、删除和冲突取消旧回调，以及权限关闭时的持久化去重。
 use campus_planner_lib::{local_store::{Identity,LocalStore},model::{Command,EntityKind,ImportDraft}};
 use chrono::{DateTime,Utc};
 use serde_json::json;

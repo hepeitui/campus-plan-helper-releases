@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+// 在隔离 DOM 中执行原生课表捕获脚本，验证网格坐标及教务协议候选提取。
+// 覆盖登录页、隐藏表格、跨框架访问与大小限制，确保不读取凭据或执行页面表达式。
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 

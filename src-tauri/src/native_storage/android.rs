@@ -1,3 +1,5 @@
+// Android 安全存储桥接：保留 JavaVM 和应用级对象引用，通过 JNI 访问身份及凭据。
+// 每次调用附加当前线程，底层加密与持久化交给 Android 原生存储实现。
 use super::{NativeStorage, StorageError};
 use crate::local_store::Identity;
 use jni::{objects::{GlobalRef, JByteArray, JObject, JString, JValue}, JNIEnv, JavaVM};

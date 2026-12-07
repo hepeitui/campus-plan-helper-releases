@@ -1,3 +1,5 @@
+// 验证日程保留真实占用区间、地点与实体身份，而不携带任务完成状态。
+// 覆盖跨午夜边界、半开范围及无效或非正时长区间的拒绝。
 import { expect, it } from 'vitest'
 import { scheduleCalendarEvents } from './schedule-calendar'
 import type { Schedule } from '../../shared/domain/workspace'

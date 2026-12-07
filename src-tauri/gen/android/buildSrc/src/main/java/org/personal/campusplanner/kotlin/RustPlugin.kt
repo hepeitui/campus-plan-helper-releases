@@ -1,3 +1,5 @@
+// 将 Rust 编译接入 Android Gradle，创建 ABI 变体及 debug/release 架构构建任务。
+// 将 JNI 库合并任务依赖到对应 BuildTask，并支持通过工程属性选择目标架构集合。
 import com.android.build.api.dsl.ApplicationExtension
 import org.gradle.api.DefaultTask
 import org.gradle.api.Plugin

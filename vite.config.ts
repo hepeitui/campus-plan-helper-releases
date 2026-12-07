@@ -1,3 +1,5 @@
+// 配置 Vue 前端的 Vite 开发入口与生产编译目标。
+// 固定本机开发地址，并启用无需动态求值的国际化消息解释以适配原生 CSP。
 import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
 

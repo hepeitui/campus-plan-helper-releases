@@ -1,3 +1,5 @@
+// 将节假日缓存映射为只读全天日历事件。
+// 复用纪念日的可见范围判断，按日期和名称去重而不合并同日不同节日。
 import type { EventInput } from '@fullcalendar/core'
 import type { Holiday } from '../sync/holidays'
 import { ObservanceItem } from '../../shared/domain/planning'

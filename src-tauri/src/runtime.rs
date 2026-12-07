@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+// 原生应用业务运行时：协调工作区提交、导入和记录包文件预览及覆盖。
+// 冻结输入快照并绑定选择代次与工作区修订，确认时拒绝过期预览且保持凭据边界。
 use crate::{backup::format,local_store::LocalStore,model::Workspace,sync::{self,snapshot::SyncSnapshot},platform::BackupFiles,native_storage::{self,SecureVault},workspace_runtime::WorkspaceRuntime};
 use std::{collections::HashMap,path::PathBuf,sync::{Arc,atomic::{AtomicU64,Ordering}}};
 use tokio::sync::Mutex;

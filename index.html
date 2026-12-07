@@ -1,2 +1,6 @@
 <!doctype html>
+<!--
+前端主页面入口：提供应用挂载节点及移动端视口设置，由 client/main.ts 装配 Vue。
+保持模块脚本入口统一，原生平台能力不在 HTML 中直接初始化。
+-->
 <html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"><title>Campus Planner</title></head><body><div id="app"></div><script type="module" src="/client/main.ts"></script></body></html>

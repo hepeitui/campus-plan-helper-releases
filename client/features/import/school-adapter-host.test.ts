@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+// 执行内存桥接宿主及实际适配器，验证受限保存接口和交互等待流程。
+// 检查字段白名单、旧回复拒绝及重新打开时取消旧轮次，候选不直接写入工作区。
 import { afterEach, describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 const host = readFileSync('src-tauri/src/school_adapter_host.js', 'utf8')

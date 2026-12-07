@@ -1,8 +1,10 @@
+// 验证任务在日历、列表、今日与时间线中的共享投影及实体身份。
+// 覆盖真实截止点、独立边界、重复完成、预计时间和无日期来源任务，不制造占用区间。
 import { describe, expect, it } from 'vitest'
 import { taskCalendarEvents } from './task-calendar'
 import { projectWorkspace, taskGroups, taskTimeline, type Task } from '../../shared/domain/workspace'
 import { tasksForList } from './task-recurrence'
-import type { Entity, Workspace } from '../../shared/native'
+import type { Entity, Workspace } from '../../shared/domain/contracts'
 import { taskColor } from './task-color'
 
 const task: Task = { id: 'shared-task', title: '提交作业', status: 'todo' }

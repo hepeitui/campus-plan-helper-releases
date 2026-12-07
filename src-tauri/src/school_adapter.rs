@@ -1,3 +1,5 @@
+// 本地教务适配器宿主：向隔离网页注入固定脚本，接收有界候选并协调本人交互。
+// 以内存待处理请求和运行代次取消旧操作，白名单净化结果后才交给导入预览。
 //! Independently implemented, memory-only host for locally pinned adapters.
 use std::sync::{atomic::{AtomicBool, AtomicU64, Ordering}, LazyLock, Mutex};
 use serde_json::Value;

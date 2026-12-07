@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+// 验证无需账号的本地提醒设置、系统权限刷新及 Android 设置跳转。
+// 检查保存中的已确认值、失败回退和工作区切换后的迟到响应隔离。
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createApp, nextTick, ref, type App } from 'vue'
 import LocalReminderSettings from './LocalReminderSettings.vue'

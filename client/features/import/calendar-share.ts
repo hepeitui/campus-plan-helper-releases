@@ -1,8 +1,10 @@
+// 校验公开课表的格式、字段和课程关联，再构造当前工作区的导入预览。
+// 通过命名空间稳定映射实体并绑定修订指纹，剥离旧学习数据且不生成删除命令。
 import { v5 } from 'uuid'
 import { t } from '../../i18n'
 import { dateDay, expandCourse, validateCourse, validateSemester, type Semester, type CoursePattern, type CourseException } from '../../shared/domain/academic'
-import type { Command, Workspace } from '../../shared/native'
-import type { FileImportPreview } from '../import'
+import type { Command, Workspace } from '../../shared/domain/contracts'
+import type { FileImportPreview } from './table-model'
 
 export const MAX_SHARE_BYTES = 4 * 1024 * 1024
 export interface CalendarShare { type: 'campus-planner.calendar-share'; version: 1; workspaceId: string; createdAt: string; semesters: Semester[]; courses: CoursePattern[]; exceptions: CourseException[] }

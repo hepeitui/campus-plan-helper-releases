@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+// 小组件只读投影：按当前日期展开课程、日程与任务，生成有限的展示条目。
+// 应用例外、重复和完成状态，仅输出展示字段，不把完整工作区载荷序列化到 Android。
 //! Read-only, display-only projection. Never serialize workspace payloads to Android.
 use crate::model::{EntityKind, Workspace};
 use chrono::{DateTime, Datelike, Days, Duration, FixedOffset, Months, NaiveDate, NaiveTime, SecondsFormat, TimeZone, Utc};

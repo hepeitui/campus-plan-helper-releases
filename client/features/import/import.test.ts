@@ -1,12 +1,16 @@
 // @vitest-environment jsdom
 // SPDX-License-Identifier: AGPL-3.0-or-later
+// 以合成 CSV、HTML、XLSX 和教务表格验证离线读取至课程预览的业务链路。
+// 覆盖重导身份、来源歧义、合并单元格与真实作息冲突，确保拒绝不完整或危险输入。
 import { describe, expect, it } from 'vitest'
 import { zipSync, strToU8 } from 'fflate'
 import { webcrypto } from 'node:crypto'
-import { buildImportPreview, readImportFile, readSchoolTable, type ColumnMapping } from './index'
+import { buildImportPreview } from './import-preview'
+import { readImportFile, readSchoolTable } from './file-table'
+import type { ColumnMapping } from './table-model'
 import { parseNcst } from './ncst'
 import type { Semester } from '../../shared/domain/academic'
-import type { Workspace, Command } from '../../shared/native'
+import type { Workspace, Command } from '../../shared/domain/contracts'
 import { t } from '../../i18n'
 Object.defineProperty(globalThis, 'crypto', { value: webcrypto, configurable: true })
 const semester: Semester = { id: 'semester-test', name: 'Synthetic test semester', timezone: 'Asia/Shanghai', week1Monday: '2026-09-07', weekCount: 16, sections: [{ section: 1, start: '08:00', end: '08:50' }, { section: 2, start: '09:00', end: '09:50' }] }

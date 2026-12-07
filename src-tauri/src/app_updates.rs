@@ -1,3 +1,5 @@
+// 受信应用更新核心：解析固定来源清单，筛选兼容版本并管理下载与安装状态。
+// 下载受大小、哈希和签名约束；平台接口负责安装，IPC 不接收任意下载地址或路径。
 //! Application update trust boundary. No URLs or filesystem paths are accepted over IPC.
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use minisign_verify::{PublicKey, Signature};
@@ -10,7 +12,7 @@ const MAX_APK: u64 = 256 * 1024 * 1024;
 type Result<T, E = String> = std::result::Result<T, E>;
 const MAX_MANIFEST: usize = 64 * 1024;
 
-/// Registry discovery and NSIS bundle detection remain at the shell boundary.
+/// Registry discovery and NSIS bundle detection belong to the commands platform adapter.
 /// A portable executable must never update a different registered installation.
 pub fn installed_directory(uninstaller:&std::path::Path,executable:&std::path::Path)->Option<PathBuf> {
     let registered=uninstaller.parent()?.canonicalize().ok()?;
@@ -213,21 +215,7 @@ impl Engine {
 fn status(status:reqwest::StatusCode)->Result<()> {if status.is_success(){Ok(())}else{Err(format!("更新服务器返回 HTTP {}",status.as_u16()))}}
 
 #[cfg(feature="desktop")]
-pub mod commands {
-    use super::*;
-    use tauri::Manager;
-    pub fn main(window:&tauri::WebviewWindow)->Result<()> {
-        let url=window.url().map_err(|_|"无法验证更新窗口")?;
-        if window.label()!="main" || !matches!(url.scheme(),"tauri"|"http"|"https") || !matches!(url.host_str(),Some("localhost"|"127.0.0.1"|"tauri.localhost")) {Err("仅主窗口可操作应用更新".into())}else{Ok(())}
-    }
-    fn engine(app:&tauri::AppHandle)->Result<Arc<Engine>>{app.try_state::<Arc<Engine>>().map(|s|s.inner().clone()).ok_or("此平台不支持 Android 应用更新".into())}
-    #[tauri::command] pub async fn check_android_app_update(window:tauri::WebviewWindow,app:tauri::AppHandle)->Result<Snapshot>{main(&window)?;engine(&app)?.check().await}
-    #[tauri::command] pub async fn android_app_update_status(window:tauri::WebviewWindow,app:tauri::AppHandle)->Result<Snapshot>{main(&window)?;engine(&app)?.status().await}
-    #[tauri::command] pub async fn download_android_app_update(window:tauri::WebviewWindow,app:tauri::AppHandle,update_id:String)->Result<Snapshot>{main(&window)?;engine(&app)?.download(&update_id).await}
-    #[tauri::command] pub async fn install_android_app_update(window:tauri::WebviewWindow,app:tauri::AppHandle,update_id:String)->Result<Snapshot>{main(&window)?;engine(&app)?.install(&update_id).await}
-    #[tauri::command] pub async fn cancel_android_app_update(window:tauri::WebviewWindow,app:tauri::AppHandle,update_id:String)->Result<Snapshot>{main(&window)?;engine(&app)?.cancel(&update_id)}
-    #[tauri::command] pub async fn open_android_app_update_install_settings(window:tauri::WebviewWindow,app:tauri::AppHandle)->Result<()>{main(&window)?;engine(&app)?.settings().await}
-}
+pub mod commands;
 #[cfg(all(feature="desktop",target_os="android"))]
 pub struct AndroidPlatform(pub tauri::AppHandle);
 #[cfg(all(feature="desktop",target_os="android"))]

@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+// 工作区生命周期与目录选择：复用打开的存储，管理当前选择、全局根目录和会话代次。
+// 操作锁与变更通知协调切换和读取失效，保留既有目录兼容且后台不得擅自创建空库。
 use crate::{local_store::LocalStore,model::Workspace,native_storage::NativeStorage,sync::remote_store::canonical_uuid};
 use std::{collections::HashMap,path::{Path,PathBuf},sync::{Arc,OnceLock,atomic::{AtomicU64,Ordering}}};
 use tokio::sync::{Mutex,RwLock,watch};

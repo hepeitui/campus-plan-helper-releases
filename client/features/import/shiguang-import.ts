@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+// 将适配器内存候选中的课程、基础作息和组合时间表归一为导入表与学期。
+// 保留真实自定义时间并校验日期及节次，缺时或非周一起点要求本人校对而不猜测。
 import { addDays, dateDay, validateSemester, type Semester } from '../../shared/domain/academic'
-import type { ImportTable } from './index'
+import type { ImportTable } from './table-model'
 import { t } from '../../i18n'
 
 const headers = ['课程名称', '星期', '开始节次', '结束节次', '教学周', '教师', '地点', '稳定排课 ID']

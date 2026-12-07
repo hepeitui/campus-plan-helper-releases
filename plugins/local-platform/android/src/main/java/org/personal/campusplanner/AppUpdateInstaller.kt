@@ -1,3 +1,5 @@
+// Android 更新安装适配：读取已安装应用与候选 APK 信息，校验后交给系统安装器。
+// 比较版本、证书、SDK 与 ABI，并通过受限缓存 URI 分享；权限设置打开不等于安装成功。
 package org.personal.campusplanner
 
 import android.app.Activity

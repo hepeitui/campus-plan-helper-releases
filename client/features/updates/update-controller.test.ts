@@ -1,3 +1,5 @@
+// 验证 Windows 与 Android 更新检查、下载、校验、取消和安装权限接续。
+// 使用可控依赖检查单飞、迟到结果、真实字节进度及签名失败，不将交给安装器当成已安装。
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createUpdateController, type AndroidUpdateSnapshot, type UpdateDependencies } from './update-controller'
 import type { DownloadEvent } from '@tauri-apps/plugin-updater'

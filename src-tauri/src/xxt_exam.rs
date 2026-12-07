@@ -1,3 +1,5 @@
+// 学习通考试列表解析：从表格结构提取只读考试记录、来源状态和可识别的时间信息。
+// 静态校验链接与字段，不跟随操作链接，不把未知时间或关闭状态推断为本人完成。
 //! Read-only table contract from Cooanyh/chaoxing-list; never follows operation links.
 use std::collections::HashSet;
 use scraper::{Html, Selector, ElementRef};

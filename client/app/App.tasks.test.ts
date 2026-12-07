@@ -1,9 +1,14 @@
 // @vitest-environment jsdom
+/*
+ * 挂载真实日历与编辑器，覆盖选区创建、重复任务单次完成及列表与日历联动。
+ * 以内存工作区模拟 IPC 保存和修订，检查任务截止点、日程区间、纪念日与只读节日
+ * 不混淆，并验证取消不写入、冲突保留草稿以及切换工作区清理编辑状态。
+ */
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createApp, nextTick, type App } from 'vue'
 import type { Calendar, CalendarOptions, DateSelectArg } from '@fullcalendar/core'
 import type { DateClickArg } from '@fullcalendar/interaction'
-import type { Command, Workspace } from '../shared/native'
+import type { Command, Workspace } from '../shared/domain/contracts'
 import Root from './App.vue'
 import { adopt, refresh } from '../shared/state/workspace'
 import { holidayController } from '../features/sync/holiday-controller'

@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+// 学习通来源缺失对账：仅对同账号且完整读取的分类检查已有来源绑定。
+// 为确实消失的记录生成受保护变更，保留本地编辑、删除及未完整读取范围的数据。
 use crate::{model::{Command, Entity, EntityKind, Workspace}, xxt_client::XxtSnapshot};
 use serde_json::Value;
 use sha2::{Digest, Sha256};

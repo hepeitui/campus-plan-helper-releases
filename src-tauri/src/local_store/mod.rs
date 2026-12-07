@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+// 本地 SQLite 权威存储：管理身份绑定、模式迁移、实体版本及导入预览的事务提交。
+// 通过操作门锁和修订检查拒绝陈旧写入，删除保留墓碑并维护冲突与因果历史。
 pub(crate) mod validation;
 use crate::model::*;
 use sha2::{Digest, Sha256};

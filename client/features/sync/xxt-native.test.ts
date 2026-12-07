@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+// 验证学习通原生能力检测依赖 IPC 而非浏览器标识，包含 Android 场景。
+// 检查无原生环境的断开状态，以及记住登录同意与取消请求的准确参数传递。
 import { afterEach, expect, it, vi } from 'vitest'
 import { cancelXxtLogin, connectXxtSync, xxtNativeAvailable, xxtSyncStatus } from './xxt-native'
 const native = vi.hoisted(() => ({ available: true, invoke: vi.fn() }))

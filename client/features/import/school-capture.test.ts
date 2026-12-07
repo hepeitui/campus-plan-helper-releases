@@ -1,10 +1,13 @@
 // @vitest-environment jsdom
+// 联合主导入窗口与浮窗验证当前页优先、必要时等待导航后再读取的流程。
+// 覆盖捕获失败、跨窗口候选和预览保存，确保失败不误报成功或过早关闭教务窗口。
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp, nextTick, ref, type App } from 'vue'
 import { webcrypto } from 'node:crypto'
 import FileImportDialog from './FileImportDialog.vue'
 import SchoolImportControls from './SchoolImportControls.vue'
-import type { SchoolCapture, Workspace } from '../../shared/native'
+import type { SchoolCapture } from './school-native'
+import type { Workspace } from '../../shared/domain/contracts'
 import { adapterSourceKey } from './adapter-catalog'
 
 const mocks = vi.hoisted(() => ({
@@ -13,9 +16,10 @@ const mocks = vi.hoisted(() => ({
   workspace: undefined as Workspace | undefined,
   preview: vi.fn(), apply: vi.fn(), close: vi.fn(), dialogClosed: vi.fn(), adopt: vi.fn(),
 }))
-vi.mock('../../shared/native', () => ({
+vi.mock('../../shared/native', () => ({ previewImport: mocks.preview, applyImport: mocks.apply }))
+vi.mock('./school-native', () => ({
   captureSchool: mocks.capture, navigateSchoolImport: mocks.navigate, openSchoolImport: mocks.open,
-  closeSchoolImport: mocks.close, previewImport: mocks.preview, applyImport: mocks.apply, resolveSchoolAdapterInteraction:vi.fn(),
+  closeSchoolImport: mocks.close, resolveSchoolAdapterInteraction:vi.fn(),
 }))
 vi.mock('../../shared/state/workspace', () => ({
   useWorkspace: () => {

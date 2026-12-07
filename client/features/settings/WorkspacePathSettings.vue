@@ -1,4 +1,6 @@
 <script setup lang="ts">
+// 管理桌面工作区根目录草稿、系统选择器及明确保存流程。
+// 防止迟到读取覆盖新输入，保存后重载工作区并说明重启生效，不迁移或删除旧目录。
 import { onMounted, ref } from 'vue'
 import { isTauri } from '@tauri-apps/api/core'
 import { chooseWorkspaceRoot, loadGlobalWorkspaceRoot, reloadWorkspace, setGlobalWorkspaceRoot } from '../../shared/native'

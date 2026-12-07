@@ -1,3 +1,8 @@
+/*
+ * 验证纪念日保持纯日期且不进入待办，任务以截止点展示而日程保留独立区间。
+ * 从领域命令经工作区投影检查实际日历输出，并切换设备时区验证日期不漂移；
+ * 同时拒绝无效日期与零长度日程，完成任务不再产生待办边界。
+ */
 import { expect, it } from 'vitest'
 import { Settings } from 'luxon'
 import { ObservanceItem, ScheduleItem, TaskItem } from './planning'

@@ -1,3 +1,5 @@
+// 管理节假日响应式缓存、启停与来源配置，并共享正在执行的刷新请求。
+// 通过代次使旧请求失效，以引用计数维护共享生命周期，设置变化按原格式持久化。
 import { readonly, ref, type DeepReadonly, type Ref } from 'vue'
 import { emptyHolidaySyncState, loadHolidaySyncState, saveHolidaySyncState, syncHolidaySources, validateHolidaySourceUrl, type HolidaySyncState } from './holidays'
 

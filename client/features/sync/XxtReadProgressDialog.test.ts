@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+// 验证学习通读取弹窗反映真实阶段、耗时、取消结算和保存结果。
+// 覆盖单飞、迟到通道、工作区切换、错误脱敏及焦点约束，不把请求取消当作已取消。
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createApp, nextTick, ref, type App } from 'vue'
 import XxtReadProgressDialog from './XxtReadProgressDialog.vue'

@@ -1,3 +1,5 @@
+// 学习通私有诊断：以请求关联标识记录固定分类事件，并在工作区日志目录轮换保存。
+// 地址仅保留允许的静态路径片段，剔除凭据、查询串与片段，避免采集认证秘密。
 //! Private JSONL schema v1: UTC timestamp, process-local request_id, zero-based hop,
 //! method (GET/POST), kind/reason (fixed classifications), optional HTTP status,
 //! source/target {scheme, host, port, path}. URLs are never serialized directly:

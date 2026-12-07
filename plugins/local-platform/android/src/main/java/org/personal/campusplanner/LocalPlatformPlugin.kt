@@ -1,3 +1,5 @@
+// Tauri Android 本地命令入口，解析参数并协调私有存储、教务窗口、更新安装及系统授权。
+// 敏感身份与凭据由原生实现管理，远程教务页面不注册特权 IPC；平台失败通过命令拒绝返回。
 package org.personal.campusplanner
 
 import android.app.Activity

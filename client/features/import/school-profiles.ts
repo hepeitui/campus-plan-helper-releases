@@ -1,3 +1,5 @@
+// 合并显式学校配置、官方高校名录与精确名称登录目录，构建学校入口选项。
+// 分开标记协议支持和入口可信度；旧 HTTP 仅供辨认，不静默升级或模糊匹配。
 import { OFFICIAL_UNIVERSITIES, type OfficialUniversity } from './official-universities'
 import schoolLoginCatalog from './school-login-catalog.json'
 

@@ -1,3 +1,5 @@
+// 构建本地平台 Android 库，配置 SDK、JVM 目标及随库分发的混淆保留规则。
+// 依赖 Tauri 桥接、后台 WorkManager 与系统兼容库，单元测试使用 JUnit。
 plugins {
     id("com.android.library")
     id("org.jetbrains.kotlin.android")

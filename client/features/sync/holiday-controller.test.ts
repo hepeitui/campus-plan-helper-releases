@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+// 验证节假日控制器启动加载、并发刷新合并和显式停用偏好。
+// 检查停用、换源、重置及释放后迟到响应失效，防止旧请求重新写入缓存。
 import { beforeEach, expect, it, vi } from 'vitest'
 import { acquireHolidayController, createHolidayController } from './holiday-controller'
 import { emptyHolidaySyncState, loadHolidaySyncState } from './holidays'

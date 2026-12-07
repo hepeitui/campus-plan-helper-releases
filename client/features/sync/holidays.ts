@@ -1,3 +1,5 @@
+// 读取、校验并缓存节假日来源，兼容 JSON 与 ICS 并合并常见纪念日。
+// 默认原生传输绕开 WebView 限制，按年份回退及节流；失败保留既有成功缓存。
 import { t } from '../../i18n'
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { commonFestivals } from './festivals'

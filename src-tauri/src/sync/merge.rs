@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+// 因果版本合并：比较向量时钟，去除被支配版本并保留并发的极大版本集合。
+// 同值并发头不视为内容冲突；同一版本身份出现不一致内容时拒绝合并。
 use crate::{local_store::{Result,StoreError},model::Version};
 use std::collections::BTreeMap;
 

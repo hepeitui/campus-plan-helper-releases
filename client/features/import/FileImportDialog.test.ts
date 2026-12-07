@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+// 验证文件与教务入口的选校、时间校对、进度反馈和明确保存同意。
+// 用可控异步预览覆盖来源或工作区变化，防止旧结果恢复保存按钮。
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createApp, nextTick, ref, type App } from 'vue'
 import FileImportDialog from './FileImportDialog.vue'
@@ -16,8 +18,10 @@ vi.mock('../../shared/state/workspace',()=>({useWorkspace:()=>({workspace,adopt:
 vi.mock('../../shared/domain/workspace',()=>({projectWorkspace:()=>({semesters:[]})}))
 vi.mock('../../shared/directives/dialog',()=>({vDialog:{}}))
 vi.mock('@tauri-apps/api/event',()=>({listen:mocks.listen}))
-vi.mock('../../shared/native',()=>({previewImport:mocks.preview,applyImport:mocks.apply,openSchoolImport:mocks.open,navigateSchoolImport:vi.fn(),closeSchoolImport:vi.fn(),captureSchool:vi.fn()}))
-vi.mock('./index',()=>({readImportFile:async()=>({headers:[],rows:[],errors:[]}),readSchoolTable:()=>({headers:[],rows:[],errors:[]}),buildImportPreview:mocks.build}))
+vi.mock('../../shared/native',()=>({previewImport:mocks.preview,applyImport:mocks.apply}))
+vi.mock('./school-native',()=>({openSchoolImport:mocks.open,navigateSchoolImport:vi.fn(),closeSchoolImport:vi.fn(),captureSchool:vi.fn()}))
+vi.mock('./file-table',()=>({readImportFile:async()=>({headers:[],rows:[],errors:[]}),readSchoolTable:()=>({headers:[],rows:[],errors:[]})}))
+vi.mock('./import-preview',()=>({buildImportPreview:mocks.build}))
 vi.mock('./shiguang-import',()=>({prepareShiguangImport:mocks.prepare}))
 vi.mock('./adapter-catalog',async importOriginal=>{
   const actual=await importOriginal<typeof AdapterCatalogModule>()

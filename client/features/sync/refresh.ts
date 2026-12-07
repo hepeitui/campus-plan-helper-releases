@@ -1,3 +1,5 @@
+// 统一执行已启用的节假日与学习通来源刷新，逐来源返回真实成功或错误提示。
+// 手动刷新强制请求，学习通仅在原生保存后且仍属当前工作区时采纳结果。
 import { t } from '../../i18n'
 import { type HolidaySyncState } from './holidays'
 import { createHolidayController, holidayController } from './holiday-controller'

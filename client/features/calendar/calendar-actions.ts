@@ -1,6 +1,8 @@
+// 将日历选区转为上海时区任务边界，并构造取消单次课程的修订命令。
+// 调课复用原例外，补课仅删除对应例外；不在此执行持久化。
 import { DateTime } from 'luxon'
 import { t } from '../../i18n'
-import type { Command } from '../../shared/native'
+import type { Command } from '../../shared/domain/contracts'
 import type { CourseOccurrence } from '../../shared/domain/academic'
 import type { Row } from '../../shared/state/workspace'
 

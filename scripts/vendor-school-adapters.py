@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 """Generate manifests from local school resources. Requires Python 3.10+ and PyYAML."""
+# 离线扫描本地学校 YAML 与脚本，生成适配目录、来源摘要和 Rust 内嵌资源索引。
+# 保留历史来源、许可证及未引用脚本；不下载上游，也不覆写手工维护的适配源码。
 import hashlib
 import json
 from pathlib import Path, PurePosixPath

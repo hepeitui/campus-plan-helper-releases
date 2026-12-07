@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+// 因果合并与存储集成回归：验证并发版本集合的代数性质及显式冲突解决。
+// 检查墓碑防复活、全局计数高水位和版本身份不可跨实体复用，数据库使用临时目录。
 use campus_planner_lib::{local_store::{Identity,LocalStore,StoreError},model::{Command,EntityKind,Version},sync::{merge::{merge_heads,conflicted},snapshot::SyncSnapshot}};
 use serde_json::json;
 use uuid::Uuid;

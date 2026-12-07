@@ -1,3 +1,5 @@
+// 管理独立教务 WebView 会话、本人选择的适配脚本和候选课表读取交互。
+// 以来源、会话代次和期限约束执行结果，仅返回待预览候选，不导出 Cookie 或开放远程特权桥接。
 package org.personal.campusplanner
 
 import android.app.Activity

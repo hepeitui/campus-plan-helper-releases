@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+// 桌面后台适配：维护提醒唤醒期限、系统通知发送与主窗口显示入口。
+// 通过共享通知器唤醒原生调度，并将托盘与窗口交互接入现有应用生命周期。
 use crate::reminders::{NotificationDelivery, PlatformFuture, ReminderNotification, ReminderPlatform};
 use chrono::{DateTime,Utc};
 use std::{collections::HashMap,sync::{Arc,OnceLock,Mutex}};

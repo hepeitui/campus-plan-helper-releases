@@ -1,3 +1,5 @@
+// Rust 侧本地平台适配：定义传输契约并通过移动插件调用 Android 存储、教务、提醒和更新能力。
+// 按平台隔离移动实现与不可用返回，转换更新错误；身份绑定秘密不得序列化到 WebView 或日志。
 use serde::Deserialize;
 use std::path::PathBuf;
 use tauri::{plugin::{Builder, TauriPlugin}, Manager, Runtime};

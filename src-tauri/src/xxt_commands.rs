@@ -1,3 +1,5 @@
+// 学习通界面命令适配：将登录、只读预览、确认保存和断开操作接入原生共享状态。
+// 为前台读取关联进度事件，业务与凭据管理委托无界面核心，不向界面返回认证秘密。
 //! UI adapters for the headless learning-platform core.
 use crate::{runtime::AppState,xxt_sync::{XxtSync,XxtStatus,XxtPreview,XxtUpdate}};
 use std::sync::Arc;

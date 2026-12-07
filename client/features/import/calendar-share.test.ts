@@ -1,7 +1,9 @@
+// 验证公开课表导入保留真实作息和例外，重导幂等且不碰私人任务。
+// 检查命名空间、修订指纹、字段白名单及旧学习数据和凭据的隔离。
 import { describe, expect, it, vi } from 'vitest'
 import { buildCalendarSharePreview, parseCalendarShare } from './calendar-share'
 import { projectWorkspace } from '../../shared/domain/workspace'
-import type { Workspace } from '../../shared/native'
+import type { Workspace } from '../../shared/domain/contracts'
 const serializeCalendarShare=(value:typeof input)=>JSON.stringify({...value,type:'campus-planner.calendar-share',version:1,createdAt:'2026-11-28T00:00:00Z'})
 const input={workspaceId:'sender',semesters:[{id:'s',name:'秋季',timezone:'Asia/Shanghai' as const,week1Monday:'2026-09-07',weekCount:20,sections:[{section:1,start:'08:35',end:'09:20'}]}],courses:[{id:'c',sourceId:'private-account-key',semesterId:'s',source:'file' as const,externalId:'private-external',title:'数学',teacher:null,location:'一教',weekday:1 as const,startSection:1,endSection:1,weeks:[1,2]}],exceptions:[{id:'e',courseId:'c',originalDate:'2026-09-07',kind:'move' as const,date:'2026-09-08',start:'10:15',end:'11:00'}]}
 const empty=():Workspace=>({workspaceId:'receiver',workspaceRevision:3,deviceId:'device',settings:{cloudEnabled:false,xxtEnabled:false},entities:[]})

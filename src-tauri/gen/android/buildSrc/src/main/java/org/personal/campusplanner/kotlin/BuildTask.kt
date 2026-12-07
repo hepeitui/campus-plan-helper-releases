@@ -1,3 +1,5 @@
+// Gradle 原生构建任务：将目标架构、构建模式和日志等级传递给 Tauri Android CLI。
+// 在工程根目录通过 npm 执行；Windows 尝试可执行扩展名，命令失败向 Gradle 传播。
 import java.io.File
 import org.apache.tools.ant.taskdefs.condition.Os
 import org.gradle.api.DefaultTask

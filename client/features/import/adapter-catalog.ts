@@ -1,3 +1,5 @@
+// 将打包适配目录暴露为学校与脚本选项，并提供名称和标识搜索。
+// 来源键同时包含学校及适配器身份，目录存在不代表已验证学校支持。
 import catalog from '../../../src-tauri/school-adapters/catalog.json'
 
 export interface SchoolAdapter { id: string; name: string; category: string; script: string; entryUrl: string; maintainer: string; description: string }

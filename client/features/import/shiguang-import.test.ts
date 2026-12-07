@@ -1,8 +1,10 @@
+// 验证适配器候选归一后经真实导入预览保留自定义时间、课程节次和稳定身份。
+// 覆盖组合课表补时、实际日期边界、首周周一校对与缺时恢复，不修改输入候选。
 import { describe, expect, it } from 'vitest'
 import { prepareShiguangImport } from './shiguang-import'
-import { buildImportPreview } from './index'
+import { buildImportPreview } from './import-preview'
 import { expandCourse, type CoursePattern, type Semester } from '../../shared/domain/academic'
-import type { Workspace } from '../../shared/native'
+import type { Workspace } from '../../shared/domain/contracts'
 import { useI18n } from '../../i18n'
 
 const semester: Semester = { id: '10000000-0000-4000-8000-000000000001', name: '秋季', timezone: 'Asia/Shanghai', week1Monday: '2026-09-07', weekCount: 20, sections: [{ section: 1, start: '08:00', end: '08:45' }] }

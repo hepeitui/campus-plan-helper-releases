@@ -1,6 +1,12 @@
+/*
+ * 维护界面共享的工作区快照、忙碌状态、错误提示及已解析记录。
+ * 通过原生提交返回的新快照更新界面，等值版本可显示而分歧版本交给冲突投影；
+ * 保存失败保留草稿，任务时间被手动改动时移除不再有效的预计截止来源。
+ */
 import { computed, ref } from 'vue'
 import { t } from '../../i18n'
-import { commit, loadWorkspace, resolveConflict, setNativeWorkspace, type Command, type Entity, type Workspace } from '../native'
+import { commit, loadWorkspace, resolveConflict, setNativeWorkspace } from '../native'
+import type { Command, Entity, Workspace } from '../domain/contracts'
 import { activeDueEstimate, projectWorkspace } from '../domain/workspace'
 
 function canonical(value: unknown): string {

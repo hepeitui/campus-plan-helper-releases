@@ -1,4 +1,6 @@
 <script setup lang="ts">
+// 展示节假日来源、启用状态及手动刷新，复用共享控制器的缓存与请求状态。
+// 同步外部状态并转发设置变化，卸载时释放控制器引用而不另建刷新链路。
 import { onMounted, onBeforeUnmount, watch } from 'vue'
 import { validateHolidaySourceUrl, type HolidaySyncState } from './holidays'
 import { acquireHolidayController } from './holiday-controller'

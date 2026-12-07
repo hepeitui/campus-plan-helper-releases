@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+// 本地优先存储回归：通过临时数据库验证重启持久化、乐观修订、冻结导入和模式迁移。
+// 覆盖课程关系、任务重复、日程与纪念日校验，失败输入不得修改已保存业务状态。
 use campus_planner_lib::{local_store::{Identity, LocalStore, StoreError}, model::{Command, EntityKind, ImportDraft}};
 use serde_json::json;
 use uuid::Uuid;

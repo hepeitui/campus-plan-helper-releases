@@ -1,5 +1,7 @@
+// 验证日历选区生成任务边界及单次课程取消后的工作区投影。
+// 以合成实体应用命令，检查修订号、调课替换与补课删除互不误伤。
 import { describe, expect, it } from 'vitest'
-import type { Entity, Workspace } from '../../shared/native'
+import type { Entity, Workspace } from '../../shared/domain/contracts'
 import type { CoursePattern, Semester } from '../../shared/domain/academic'
 import { projectWorkspace } from '../../shared/domain/workspace'
 import { calendarTaskRange, cancelCourseOccurrence, type CalendarMutation } from './calendar-actions'

@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+// 历史工作区封装契约：定义密钥派生、包裹密钥及工作区头部的序列化字段。
+// 统一校验规范 UUID；文件仅承载格式模型，不实现远程存储传输。
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 

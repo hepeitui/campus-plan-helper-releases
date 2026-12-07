@@ -1,3 +1,5 @@
+// 学习通认证专用客户端：通过官方 HTTPS 密码登录流程取得会话并核验账号身份。
+// 与只读采集请求隔离，凭据及 Cookie 留在原生端，验证码或额外认证不被绕过。
 //! Ordinary Chaoxing phone/Chaoxing-number login, isolated from read-only requests.
 use std::{sync::Arc, time::Duration};
 use aes::cipher::{block_padding::Pkcs7, BlockEncryptMut, KeyIvInit};

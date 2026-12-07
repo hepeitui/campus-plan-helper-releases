@@ -1,3 +1,5 @@
+// 注入教务页的受限宿主：为本地适配脚本提供交互与候选接收桥接，并关联运行标识。
+// 在函数作用域内执行脚本，不提供应用 IPC 或直接写库能力，候选仍须本人预览确认。
 // Independently implemented bridge host; no upstream wrapper code is used.
 // Only the pinned, locally bundled adapter source is supplied by native code.
 (function (source, runId) {

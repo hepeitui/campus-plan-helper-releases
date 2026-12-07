@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+// 学习通工作流回归：以合成来源、内存安全存储和临时目录验证映射、确认保存与会话边界。
+// 覆盖工作区根目录、核心复用、身份保护及来源更新策略，不连接真实账号或用户数据库。
 use campus_planner_lib::{local_store::{Identity,LocalStore},model::{Command,EntityKind,ImportDraft,Workspace},native_storage::{NativeStorage,SecureVault,StorageError},workspace_runtime::WorkspaceRuntime,xxt_client::{XxtRecord,XxtSnapshot},xxt_sync::{XxtSync,map_records_with_reminders}};
 use std::{collections::HashMap,path::Path,sync::{Arc,Mutex}};
 use serde_json::{json,Value};

@@ -1,4 +1,8 @@
-/* Campus Planner: warm, quiet surfaces with colour reserved for actions and data. */
+/*
+ * 集中定义暖色界面的颜色、字体、间距、尺寸及交互状态等 CSS 变量。
+ * 全局样式与功能组件通过语义变量复用同一套尺度，课程、任务和纪念日
+ * 分别使用配套底色与文字色，避免各处独立硬编码造成视觉与可读性漂移。
+ */
 :root {
   /* All palette values live here. Text tiers stay dark brown and readable. */
   --color-background: #f9f7f5;

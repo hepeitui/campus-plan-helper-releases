@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+// 验证路径选择仅更新草稿，明确保存后才写设置并刷新工作区。
+// 覆盖取消、失败、迟到初始读取与并发禁用，确认浏览器及 Android 不伪造目录能力。
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createApp, nextTick, type App } from 'vue'
 import WorkspacePathSettings from './WorkspacePathSettings.vue'

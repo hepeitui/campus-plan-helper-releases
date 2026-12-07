@@ -1,7 +1,9 @@
 <script setup lang="ts">
+// 提供教务窗口的读取、关闭及可信交互操作浮窗。
+// 监听原生交互请求并返回本人选择，将捕获候选发给主窗口，卸载时释放监听。
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { emit as emitEvent, listen, type UnlistenFn } from '@tauri-apps/api/event'
-import { closeSchoolImport, resolveSchoolAdapterInteraction } from '../../shared/native'
+import { closeSchoolImport, resolveSchoolAdapterInteraction } from './school-native'
 import { readSchoolCapture } from './school-capture'
 import { onMounted, onBeforeUnmount, ref } from 'vue'
 import { useI18n } from '../../i18n'

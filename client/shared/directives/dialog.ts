@@ -1,3 +1,8 @@
+/*
+ * 为弹窗提供键盘焦点约束、背景 inert 隔离及关闭后的焦点恢复。
+ * 每个文档共用弹窗栈，只让最上层接收 Tab 与逃逸焦点；观察 DOM 变化更新背景隔离，
+ * 卸载时恢复原有属性并释放监听，避免嵌套弹窗互相抢焦点。
+ */
 import type { ObjectDirective } from 'vue'
 type Scope = {
  element: HTMLElement

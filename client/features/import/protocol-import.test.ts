@@ -1,9 +1,12 @@
 // @vitest-environment jsdom
+// 验证认证页面协议数据经过原生捕获、表格归一后可生成课程预览。
+// 以各教务家族的合成页面贯通真实解析链路，核对课程周次及学期关联。
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
-import { buildImportPreview, readSchoolTable } from './index'
+import { buildImportPreview } from './import-preview'
+import { readSchoolTable } from './file-table'
 import type { Semester } from '../../shared/domain/academic'
-import type { Workspace } from '../../shared/native'
+import type { Workspace } from '../../shared/domain/contracts'
 
 const script = readFileSync('src-tauri/src/school_table_capture.js', 'utf8')
 const semester: Semester = {

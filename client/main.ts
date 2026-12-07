@@ -1,3 +1,7 @@
+/*
+ * 启动 Vue 根组件并安装应用唯一的国际化实例。
+ * 响应语言变化同步文档 lang 与窗口标题，最后挂载到宿主页的 #app 节点。
+ */
 import { createApp, watchEffect } from 'vue'
 import App from './app/App.vue'
 import { i18n } from './locales'

@@ -1,3 +1,5 @@
+// 将未完成任务实例映射为截止优先的日历点，边界模式分别显示真实开始与截止。
+// 保留重复实例身份、实体颜色和预计截止说明，不为无日期任务编造今天或持续时长。
 import type { EventInput } from '@fullcalendar/core'
 import { DateTime } from 'luxon'
 import { t } from '../../i18n'

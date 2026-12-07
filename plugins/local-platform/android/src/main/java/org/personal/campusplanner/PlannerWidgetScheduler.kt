@@ -1,3 +1,5 @@
+// 协调小组件周期刷新、手动刷新与业务变动触发的工作队列。
+// 仅在存在小组件时调度，工作线程通过 JNI 读取快照后渲染；JNI 回调栈内只入队不读库。
 package org.personal.campusplanner
 
 import android.appwidget.AppWidgetManager

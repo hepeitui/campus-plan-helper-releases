@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+// 历史加密包格式回归：构造独立快照和恶意头部，验证认证、身份绑定与输入边界。
+// 覆盖错误口令、密文损坏、派生成本限制和旧格式规范化，样本不读取真实工作区。
 use campus_planner_lib::{backup::format::*, sync::{remote_store::WorkspaceHeader, snapshot::SyncSnapshot}};
 use aes_gcm::{aead::{Aead, KeyInit, Payload}, Aes256Gcm, Nonce};
 use argon2::{Algorithm, Argon2, Params, Version};

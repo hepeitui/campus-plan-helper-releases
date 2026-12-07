@@ -1,3 +1,5 @@
+// 验证同日不同节日可共存、重复来源只显示一次。
+// 使用本地日期的半开范围，检查结束日期不被错误纳入日历。
 import { expect, it } from 'vitest'
 import { holidayCalendarEvents } from './holiday-calendar'
 it('keeps multiple same-day festivals, collapses duplicates and uses exclusive local date boundaries', () => {

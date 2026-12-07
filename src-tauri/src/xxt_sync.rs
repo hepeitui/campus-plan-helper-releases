@@ -1,3 +1,5 @@
+// 工作区级学习通读取核心：管理授权、会话、只读快照映射和冻结预览的确认保存。
+// 以账号、工作区代次和会话代次防止陈旧结果写入，续登与后台执行须遵守独立授权。
 //! Workspace-scoped, explicitly granted learning-platform synchronization.
 use crate::{model::{Command,EntityKind,ImportDraft,ImportPreview,Workspace},native_storage::SecureVault,workspace_runtime::WorkspaceRuntime,xxt_client::{XxtClient,XxtCookie,XxtRecord,XxtSnapshot,XxtFetchCursor,XxtBatch}};
 use serde::{Deserialize,Serialize};

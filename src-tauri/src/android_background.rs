@@ -1,3 +1,5 @@
+// Android 后台 JNI 入口：以应用上下文初始化存储、提醒、小组件和后台调度适配。
+// 通过共享原生核心处理系统回调，不依赖 Activity，也不启动 Tauri 界面。
 //! Application-context JNI entry points; no Activity or Tauri initialization.
 use std::{sync::{Arc,OnceLock},path::PathBuf,pin::Pin,future::Future};
 use jni::{JNIEnv,JavaVM,objects::{JObject,JString,GlobalRef,JValue},sys::jstring};

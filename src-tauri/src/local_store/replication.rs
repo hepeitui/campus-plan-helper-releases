@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+// 快照复制的存储实现：维护版本指纹，执行预览合并、完整替换与历史实体迁移。
+// 在事务中校验版本身份和因果计数，保留墓碑及冲突头，避免旧快照复活已删除记录。
 use super::*;
 use crate::sync::{snapshot::SyncSnapshot,merge::merge_heads};
 pub(super) const SCHEMA:&str="

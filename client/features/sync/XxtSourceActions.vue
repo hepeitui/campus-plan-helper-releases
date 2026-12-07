@@ -1,7 +1,9 @@
 <script setup lang="ts">
+// 协调学习通本机登录、读取范围与提醒选择、预览加入及自动读取授权。
+// 将登录与读取反馈分离，按工作区、修订和操作代次过滤旧响应，清理未授权凭据。
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
-import type { Workspace } from '../../shared/native'
+import type { Workspace } from '../../shared/domain/contracts'
 import { useWorkspace } from '../../shared/state/workspace'
 import { emptyXxtStatus, type XxtCategory, type XxtSyncResult, type XxtAutomationStatus, type XxtAutomationSettings } from './xxt'
 import { applyXxtSync, cancelXxtLogin, configureXxtSync, connectXxtSync, disconnectXxtSync, previewXxtSync, xxtNativeAvailable, xxtSyncStatus, xxtAutomationStatus, configureXxtAutomation, setXxtLaunchAtLogin } from './xxt-native'

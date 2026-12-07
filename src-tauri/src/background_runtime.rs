@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+// 前台与系统回调共用的后台核心：按规范化目录复用工作区、学习通与提醒运行时。
+// 全局执行器和提醒平台只初始化一次；无界面打开时由调用者决定是否允许创建存储。
 //! One executor and one workspace/sync/reminder core for UI and native callbacks.
 use crate::{native_storage::{NativeStorage, SecureVault}, reminders::{ReminderPlatform, ReminderRuntime}, workspace_runtime::WorkspaceRuntime, xxt_sync::XxtSync};
 use std::{collections::HashMap, path::PathBuf, sync::{Arc, OnceLock}};

@@ -1,3 +1,5 @@
+// 构建 Android 应用：连接 Rust 多架构任务，配置版本、SDK、调试及发布打包策略。
+// 发布签名仅从环境读取并在 release 任务前校验，禁止无签名或调试签名回退。
 import java.util.Properties
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 

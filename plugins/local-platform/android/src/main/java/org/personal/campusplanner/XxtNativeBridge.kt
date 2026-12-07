@@ -1,3 +1,5 @@
+// 学习通后台与提醒的原生 JNI 契约，连接初始化、批次读取、提醒核对和取消操作。
+// 加载应用 Rust 库供工作线程与广播接收器调用，接口从不附着到 WebView。
 package org.personal.campusplanner
 
 import android.content.Context

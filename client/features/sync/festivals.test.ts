@@ -1,3 +1,5 @@
+// 验证公历、农历及按星期计算的常见纪念日日期。
+// 使用已发布日期检查跨年计算，确保闰月不重复并拒绝超出计算范围的年份。
 import { expect, it } from 'vitest'
 import { commonFestivals } from './festivals'
 

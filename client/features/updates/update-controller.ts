@@ -1,3 +1,5 @@
+// 统一维护 Windows 安装版与 Android 的更新状态、检查偏好及显式安装流程。
+// 合并并发操作，跟踪真实下载及 Android 轮询和权限接续；便携版与浏览器不调用 Windows 更新器。
 import { t } from '../../i18n'
 import { reactive, readonly } from 'vue'
 import { invoke, isTauri } from '@tauri-apps/api/core'

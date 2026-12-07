@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+// 验证 Android 更新在系统安装权限往返及设置组件重挂载后保持真实状态。
+// 检查继续安装不重复下载，不把进入系统权限页误报为安装成功。
 import { afterEach, expect, it, vi } from 'vitest'
 import { createApp, nextTick, type App } from 'vue'
 import AppUpdateNotice from './AppUpdateNotice.vue'

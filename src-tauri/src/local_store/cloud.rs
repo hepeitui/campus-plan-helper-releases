@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+// 历史集成设置表定义：保留数据库迁移所需的授权、配置和包元数据结构。
+// 仅提供本地 SQLite 建表语句；遗留 cloud 命名不表示实现了云端传输。
 
 pub(super) const SCHEMA: &str = "
 CREATE TABLE integration_settings (

@@ -1,3 +1,5 @@
+// 使用 WorkManager 执行获授权的学习通后台批次，并为未完成批次排入续办任务。
+// 以工作区、授权及运行标识调用 JNI，取消时通知原生停止；周期与续办均受联网约束。
 package org.personal.campusplanner
 
 import android.content.Context

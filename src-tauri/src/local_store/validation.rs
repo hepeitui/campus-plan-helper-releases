@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+// 写入前的领域校验：按实体类型检查封闭载荷、日期时间、重复规则及课程父级关系。
+// 同一事务同时考虑已有工作区和待提交命令，非法输入在存储变更之前被拒绝。
 use crate::model::{Command, EntityKind, Workspace};
 use super::{Result, StoreError};
 use serde_json::Value;

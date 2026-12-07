@@ -1,3 +1,5 @@
+// 验证官方高校名录与登录目录按学校准确关联，保留既有协议及来源身份。
+// 检查 HTTPS 入口、HTTP 人工覆盖和未覆盖学校，避免把目录命中当成解析已验证。
 import { describe, expect, it } from 'vitest'
 import { OFFICIAL_UNIVERSITIES } from './official-universities'
 import schoolLoginCatalog from './school-login-catalog.json'

@@ -1,3 +1,5 @@
+// 与 Android 界面解耦的更新安全策略，供归档校验与安装交接共用。
+// 限制规范化 APK 路径、应用身份、递增版本、证书及架构，输出明确的权限交接状态。
 package org.personal.campusplanner
 
 import java.io.File

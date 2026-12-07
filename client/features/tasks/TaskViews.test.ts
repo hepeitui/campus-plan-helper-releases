@@ -1,11 +1,13 @@
 // @vitest-environment jsdom
+// 验证任务列表的完成恢复、删除、排序、重复实例操作和无日期任务展示。
+// 检查修订提交、整组删除同意与失败保留，确保同名重复实例仍可准确辨认和操作。
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { computed, createApp, h, nextTick, type App } from 'vue'
 import { Settings } from 'luxon'
 import TaskViews from './TaskViews.vue'
 import { projectWorkspace } from '../../shared/domain/workspace'
 import { adopt, useWorkspace } from '../../shared/state/workspace'
-import type { Command, Workspace } from '../../shared/native'
+import type { Command, Workspace } from '../../shared/domain/contracts'
 import { t } from '../../i18n'
 
 const boundary = vi.hoisted(() => ({ invoke: vi.fn() }))

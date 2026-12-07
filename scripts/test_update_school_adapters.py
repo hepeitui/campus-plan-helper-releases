@@ -1,3 +1,5 @@
+# 回归教务资源更新器的合并、安全校验与失败恢复行为。
+# 以临时资源树及内存归档替代远程输入，覆盖本地补丁保留、恶意路径和事务回滚。
 import argparse
 import importlib.util
 import io

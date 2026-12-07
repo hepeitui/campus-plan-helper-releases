@@ -1,3 +1,5 @@
+// 声明 Android 应用模块，并加载 Tauri 生成的移动插件模块接线。
+// 保持插件工程来源由 tauri.settings.gradle 统一提供，不在此复制依赖清单。
 include ':app'
 
 apply from: 'tauri.settings.gradle'

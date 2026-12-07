@@ -1,4 +1,6 @@
 <script setup lang="ts">
+// 展示按完成状态、日期与方向排序的任务实例，并提供创建、编辑及状态操作。
+// 重复任务按实例键更新，整组删除需明确确认；所有变更经当前实体修订提交。
 import { computed, ref, useId } from 'vue'
 import { DateTime } from 'luxon'
 import { useI18n } from '../../i18n'

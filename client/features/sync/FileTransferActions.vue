@@ -1,10 +1,12 @@
 <script setup lang="ts">
+// 提供本地记录包导出、预览覆盖及本机工作区切换界面。
+// 将隐私同意与覆盖确认分离，以工作区和修订门禁隔离异步结果，不复用旧预览。
 import { nextTick, onBeforeUnmount, ref, useId, watch } from 'vue'
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { useI18n } from '../../i18n'
 import { useWorkspace } from '../../shared/state/workspace'
 import { exportBackup, previewBackup, restoreBackup, recoveryError, type RecoveryPreview } from './file-transfer'
-import type { Workspace } from '../../shared/native'
+import type { Workspace } from '../../shared/domain/contracts'
 
 const { t } = useI18n()
 const { workspace, adopt } = useWorkspace()

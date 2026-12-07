@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+// 在真实导入对话框中验证公开课表的预览、明确确认及原生保存流程。
+// 覆盖同修订刷新、过期结果和旧学习数据剥离，确保凭据不随课表保存。
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createApp, nextTick, ref, type App } from 'vue'
 import FileImportDialog from './FileImportDialog.vue'
@@ -8,7 +10,7 @@ const workspace=ref({workspaceId:'receiver',workspaceRevision:7,deviceId:'phone'
 vi.mock('../../shared/state/workspace',()=>({useWorkspace:()=>({workspace,adopt:ipc.adopt}),describeError:String}))
 vi.mock('../../shared/directives/dialog',()=>({vDialog:{}}))
 vi.mock('@tauri-apps/api/event',()=>({listen:async()=>()=>{}}))
-vi.mock('../../shared/native',()=>({previewImport:ipc.preview,applyImport:ipc.apply,openSchoolImport:vi.fn(),navigateSchoolImport:vi.fn(),closeSchoolImport:vi.fn()}))
+vi.mock('../../shared/native',()=>({previewImport:ipc.preview,applyImport:ipc.apply}))
 vi.mock('@tauri-apps/api/core',()=>({isTauri:()=>true,invoke:vi.fn(async()=>undefined)}))
 let app:App|undefined
 async function settle(){for(let i=0;i<15;i++)await Promise.resolve();await nextTick()}

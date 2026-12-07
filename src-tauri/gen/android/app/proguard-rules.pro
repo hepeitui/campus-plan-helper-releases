@@ -1,3 +1,5 @@
+# 应用层混淆规则扩展入口，由发布构建的 proguardFiles 收集。
+# 当前仅保留模板说明，不额外开放 JavaScript 接口或改变源码信息保留策略。
 # Add project specific ProGuard rules here.
 # You can control the set of applied configuration files using the
 # proguardFiles setting in build.gradle.

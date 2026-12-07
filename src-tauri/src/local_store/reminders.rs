@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+// 提醒持久化：从有效任务和日程生成候选，保存授权、提醒作业与站内通知记录。
+// 事务认领与投递租约实现去重和崩溃恢复，完成、删除或冲突会使旧提醒失效。
 use super::*;
 use chrono::{DateTime, Duration as ChronoDuration, Utc};
 use serde::{Deserialize, Serialize};

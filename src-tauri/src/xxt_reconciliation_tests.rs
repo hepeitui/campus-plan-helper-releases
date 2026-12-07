@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+// 来源缺失对账回归：用合成账号快照与内存命令应用检查完整分类的消失处理。
+// 覆盖无日期旧记录、非法来源、冲突和墓碑保护，并验证保存后提醒同步失效。
 use super::*;
 use crate::{model::{ImportDraft, Settings, Version}, xxt_client::XxtRecord, xxt_sync::map_records};
 use serde_json::json;

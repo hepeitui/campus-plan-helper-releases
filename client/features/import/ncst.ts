@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+// 校验华北理工教务捕获的 HTTPS 来源与登录状态，识别需要本人处理的页面。
+// 使用惰性 HTML 解析辨认结构，未知格式明确拒绝，不从未验证页面猜出导入草稿。
 import { parse, type DefaultTreeAdapterMap } from 'parse5'
 import type { Semester } from '../../shared/domain/academic'
-import type { ImportDraft } from '../../shared/native'
+import type { ImportDraft } from '../../shared/domain/contracts'
 export interface SchoolCapture { url: string; html: string; authenticated?: boolean; responses?: Array<{ url: string; body: string }> }
 export class SchoolImportError extends Error {
   constructor(public readonly code: 'SCHOOL_LOGIN_REQUIRED' | 'SCHOOL_FORMAT_UNSUPPORTED') { super(code); this.name = 'SchoolImportError' }

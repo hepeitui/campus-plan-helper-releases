@@ -1,3 +1,5 @@
+// 接收内部提醒与系统时间、重启等广播，驱动原生提醒触发或重新核对。
+// 检查用户解锁和内部 URI，异步处理并按期限释放广播；超时或异常转交 WorkManager 续办。
 package org.personal.campusplanner
 
 import android.content.*

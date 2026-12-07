@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+// 记录包与历史加密格式编解码：验证边界、身份和快照结构，再执行编码或解密。
+// 当前离线迁移包过滤学习通数据及凭据；旧密钥派生和认证加密工具保留为独立格式能力。
 use aes_gcm::{aead::{AeadInPlace, KeyInit}, Aes256Gcm, Nonce};
 use argon2::{Algorithm, Argon2, Params, Version};
 use base64::{engine::general_purpose::STANDARD, Engine};

@@ -1,6 +1,8 @@
+// 验证 URP、正方、强智和青果的显式协议结构转为统一课程行。
+// 覆盖周位图、分段节次、完整周集合和畸形记录，拒绝静默部分导入。
 import { describe, expect, it } from 'vitest'
 import { detectSchoolProtocol, normalizeSchoolProtocol } from './system-adapters'
-import { readSchoolTable } from './index'
+import { readSchoolTable } from './file-table'
 import { t } from '../../i18n'
 
 const urp = { dateList: [{ selectCourseList: [{ courseName: '数学', attendClassTeacher: '张老师', timeAndPlaceList: [{ classDay: 2, classSessions: 3, continuingSession: 2, classWeek: '10101', campusName: '东区', teachingBuildingName: '一楼', classroomName: '201' }] }] }] }

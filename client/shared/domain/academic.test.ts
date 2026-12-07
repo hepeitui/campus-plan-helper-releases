@@ -1,7 +1,12 @@
+/*
+ * 覆盖教学周解析、真实学校分钟作息及调停补课后的课次展示。
+ * 使用合成实体验证冲突与缺失父记录不被误取值或丢弃，并检查任务分组、
+ * 时间线和预计截止说明保留已知日期精度，不凭空补造时间。
+ */
 import { describe, expect, it } from 'vitest'
 import { addDays, expandCourse, parseWeeks, shanghaiDate, type CoursePattern, type Semester } from './academic'
 import { dueEstimateDetails, projectWorkspace, taskGroups, taskTimeline } from './workspace'
-import type { Entity, Workspace } from '../native'
+import type { Entity, Workspace } from './contracts'
 
 const semester: Semester = { id: 'semester', name: '测试学期', timezone: 'Asia/Shanghai', week1Monday: '2026-09-07', weekCount: 16, sections: [{ section: 1, start: '08:00', end: '08:50' }, { section: 2, start: '09:00', end: '09:50' }] }
 const course: CoursePattern = { id: 'course', sourceId: 'file-local', semesterId: semester.id, source: 'file', externalId: null, title: '测试课程', teacher: null, location: null, weekday: 2, startSection: 1, endSection: 2, weeks: [1, 3, 5] }

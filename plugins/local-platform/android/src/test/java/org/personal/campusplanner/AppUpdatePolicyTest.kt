@@ -1,3 +1,5 @@
+// 回归 APK 更新策略的身份、版本、签名、SDK、ABI 与缓存路径安全边界。
+// 使用合成元信息和临时文件隔离测试，同时验证安装权限状态不被误报为安装成功。
 package org.personal.campusplanner
 
 import org.junit.Assert.assertEquals

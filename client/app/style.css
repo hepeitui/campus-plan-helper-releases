@@ -1,3 +1,8 @@
+/*
+ * 应用全局样式入口，统一字体、控件、页面布局及日历与弹窗的显示规则。
+ * 引入共享设计变量后按组件选择器组织样式，通过响应式规则适配窄屏，
+ * 并为键盘焦点、禁用状态和不同业务事件保留可辨识的视觉反馈。
+ */
 @import '@fontsource/geist/400.css';
 @import '@fontsource/geist/500.css';
 @import '@fontsource/geist/600.css';

@@ -1,11 +1,13 @@
 // @vitest-environment jsdom
+// 验证教务浮窗以纯文本呈现适配器交互，并按原请求身份回复。
+// 同时检查读取当前页后通过跨窗口事件传递候选，不把远程文本变成控件。
 import { afterEach, expect, it, vi } from 'vitest'
 import { createApp, nextTick, type App } from 'vue'
 import SchoolImportControls from './SchoolImportControls.vue'
 const mocks=vi.hoisted(()=>({listen:vi.fn(),resolve:vi.fn(),read:vi.fn(),emit:vi.fn()}))
 vi.mock('@tauri-apps/api/event',()=>({listen:mocks.listen,emit:mocks.emit}))
 vi.mock('@tauri-apps/api/window',()=>({getCurrentWindow:()=>({close:vi.fn()})}))
-vi.mock('../../shared/native',()=>({closeSchoolImport:vi.fn(),resolveSchoolAdapterInteraction:mocks.resolve}))
+vi.mock('./school-native',()=>({closeSchoolImport:vi.fn(),resolveSchoolAdapterInteraction:mocks.resolve}))
 vi.mock('./school-capture',()=>({readSchoolCapture:mocks.read}))
 let app:App|undefined
 afterEach(()=>{app?.unmount();document.body.innerHTML='';vi.resetAllMocks()})

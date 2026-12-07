@@ -1,4 +1,6 @@
 """Build Android update metadata from an actual release APK and its Tauri signature."""
+# 生成 Android 发布更新清单：读取 APK 元信息、真实文件摘要及 Tauri 签名，组装各 ABI 下载条目。
+# 校验稳定版本、包名、签名身份与受信 HTTPS 发布地址；不将调试包或不匹配产物发布为更新。
 
 import argparse
 import base64

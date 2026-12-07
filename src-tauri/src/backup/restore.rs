@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+// 将已解析记录包应用到当前工作区：委托存储层按预览修订执行完整替换。
+// 输入中遗留凭据不参与恢复，覆盖不改变本机身份或创建包内的其他工作区。
 use super::format::TransferBody;
 use crate::{local_store::LocalStore,model::Workspace};
 type Result<T,E=String> = std::result::Result<T,E>;

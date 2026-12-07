@@ -1,4 +1,6 @@
 <script setup lang="ts">
+// 展示共享更新状态、发布说明、下载字节及平台对应的安装或继续操作。
+// 明确区分下载、校验和安装阶段，只有本人操作才启动安装，说明文本不作为 HTML 执行。
 import { computed } from 'vue'
 import { appUpdates } from './update-controller'
 import { useI18n } from '../../i18n'

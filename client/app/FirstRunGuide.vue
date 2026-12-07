@@ -1,8 +1,14 @@
 <script setup lang="ts">
+/*
+ * 用 Driver.js 带领用户跨日历、任务和设置浏览真实功能入口。
+ * 每步先等待目标页面就绪，再定位可见元素；翻译文本转义后才拼入说明，
+ * 缺失入口提供解释，结束、退出和中断分别通知宿主并清理引导实例。
+ */
 import { onBeforeUnmount, onMounted } from 'vue'
 import { driver, type DriveStep, type Driver, type PopoverDOM } from 'driver.js'
 import 'driver.js/dist/driver.css'
 import { useI18n } from '../i18n'
+import type { OnboardingPage, OnboardingResult } from './onboarding'
 const { t } = useI18n()
 
 // Driver accepts HTML. Only these static tags are markup; translations are text.
@@ -12,14 +18,12 @@ function escapeText(text: string) {
 const paragraph = (key: string) => `<p>${escapeText(t(key))}</p>`
 const list = (prefix: string, keys: string[]) => `<ol>${keys.map(key => `<li>${escapeText(t(`${prefix}.${key}`))}</li>`).join('')}</ol>`
 
-type Page = 'calendar' | 'tasks' | 'settings'
-type CloseReason = 'completed' | 'dismissed' | 'interrupted'
 const props = defineProps<{
-  preparePage: (page: Page) => Promise<void>
+  preparePage: (page: OnboardingPage) => Promise<void>
   schoolImportEnabled: boolean
 }>()
-const emit = defineEmits<{ close: [reason: CloseReason] }>()
-const sections: { page: Page; selector?: string; title: string; description: string }[] = [
+const emit = defineEmits<{ close: [reason: OnboardingResult] }>()
+const sections: { page: OnboardingPage; selector?: string; title: string; description: string }[] = [
   {
     page: 'calendar',
     title: t('onboarding.steps.welcome.title'),
@@ -61,7 +65,7 @@ let disposed = false
 let ended = false
 let navigating = false
 let currentIndex = 0
-let result: CloseReason | undefined
+let result: OnboardingResult | undefined
 
 function notifyClosed() {
   if (disposed || ended) return
@@ -69,7 +73,7 @@ function notifyClosed() {
   emit('close', result ?? 'interrupted')
 }
 
-function finish(reason: CloseReason) {
+function finish(reason: OnboardingResult) {
   if (disposed || ended || result) return
   result = reason
   tour?.destroy()

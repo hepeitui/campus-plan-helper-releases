@@ -1,15 +1,17 @@
 <script setup lang="ts">
+// 统一编辑任务、日程、课程等实体，并处理冲突合并与单次重复任务状态。
+// 从已有载荷建立表单，校验日期、周次和提醒后经工作区接口保存，不直接操作数据库。
 import { reactive, ref } from 'vue'
 import { DateTime } from 'luxon'
-import type { EntityKind } from '../native'
-import { useWorkspace, type Row } from '../state/workspace'
-import { vDialog } from '../directives/dialog'
-import type { TaskRange } from '../../features/calendar/calendar-actions'
-import { taskStatusPayload } from '../../features/tasks/task-recurrence'
-import { activeDueEstimate, dueEstimateDetails, type TaskStatus } from '../domain/workspace'
-import { validInstant } from '../domain/instant'
-import { ObservanceItem, TaskItem, ScheduleItem } from '../domain/planning'
-import type { Task, Schedule } from '../domain/workspace'
+import type { EntityKind } from '../../shared/domain/contracts'
+import { useWorkspace, type Row } from '../../shared/state/workspace'
+import { vDialog } from '../../shared/directives/dialog'
+import type { TaskRange } from '../calendar/calendar-actions'
+import { taskStatusPayload } from '../tasks/task-recurrence'
+import { activeDueEstimate, dueEstimateDetails, type TaskStatus } from '../../shared/domain/workspace'
+import { validInstant } from '../../shared/domain/instant'
+import { ObservanceItem, TaskItem, ScheduleItem } from '../../shared/domain/planning'
+import type { Task, Schedule } from '../../shared/domain/workspace'
 import { useI18n } from '../../i18n'
 const { t } = useI18n()
 const props = defineProps<{ kind: EntityKind; row?: Row; resolution?: boolean; taskRange?: TaskRange; scheduleRange?: {start?:string|null;end?:string|null;selectedDate?:string|null}; occurrenceKey?: string }>()

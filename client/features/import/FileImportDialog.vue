@@ -1,18 +1,24 @@
 <script setup lang="ts">
+// 协调教务捕获、表格文件与公开课表导入，展示映射、时间校对及两阶段预览。
+// 来源或工作区变化会使预览与确认失效；仅在原生保存成功后采纳工作区并关闭窗口。
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { readImportFile, readSchoolTable, buildImportPreview, type ColumnMapping } from './index'
+import { readImportFile, readSchoolTable } from './file-table'
+import { buildImportPreview } from './import-preview'
+import type { ColumnMapping } from './table-model'
 import { SCHOOL_PROFILES } from './school-profiles'
 import { readSchoolCapture } from './school-capture'
 import { findAdapterSchools, adapterSourceKey, type AdapterSchool } from './adapter-catalog'
 import { prepareShiguangImport } from './shiguang-import'
-import { previewImport, applyImport, openSchoolImport, navigateSchoolImport, closeSchoolImport, type SchoolCapture, type ImportPreview } from '../../shared/native'
+import { previewImport, applyImport } from '../../shared/native'
+import { openSchoolImport, navigateSchoolImport, closeSchoolImport, type SchoolCapture } from './school-native'
+import type { ImportPreview } from '../../shared/domain/contracts'
 import { projectWorkspace } from '../../shared/domain/workspace'
 import { useWorkspace, describeError } from '../../shared/state/workspace'
 import { vDialog } from '../../shared/directives/dialog'
 import { v4 } from 'uuid'
 import type { Semester } from '../../shared/domain/academic'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
-import { parseCalendarShare, buildCalendarSharePreview, MAX_SHARE_BYTES, type CalendarShare } from '../calendar/calendar-share'
+import { parseCalendarShare, buildCalendarSharePreview, MAX_SHARE_BYTES, type CalendarShare } from './calendar-share'
 import { useI18n } from '../../i18n'
 const { t, te } = useI18n()
 const sharedCalendar=ref<CalendarShare>()

@@ -1,14 +1,19 @@
 // @vitest-environment jsdom
+/*
+ * 覆盖首次引导等待加载、跨页前进返回、退出记忆及从设置重播的用户流程。
+ * 挂载真实应用与引导，隔离原生边界并断言不写业务数据；同时检查隐藏入口、
+ * 手机布局、教务浮窗分流及前台恢复时不回退工作区修订。
+ */
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createApp, nextTick, ref, type App, type Ref } from 'vue'
-import type { Workspace } from '../shared/native'
+import type { Workspace } from '../shared/domain/contracts'
 import type * as Native from '../shared/native'
 import type { Row } from '../shared/state/workspace'
 import Root from './App.vue'
 import FirstRunGuide from './FirstRunGuide.vue'
 import { invoke } from '@tauri-apps/api/core'
 import { HOLIDAY_SYNC_STORAGE_KEY } from '../features/sync/holidays'
-import { buildImportPreview } from '../features/import'
+import { buildImportPreview } from '../features/import/import-preview'
 import type { Semester } from '../shared/domain/academic'
 import { t } from '../i18n'
 
@@ -48,7 +53,7 @@ vi.mock('@fullcalendar/vue3', () => ({ default: {
     component.$el.querySelectorAll('[data-calendar-event]').forEach((el,index) => component.options.eventDidMount({ el, event: component.options.events[index], timeText: 'incorrect fallback' }))
   },
 } }))
-vi.mock('../shared/components/EntityEditor.vue', () => ({ default: { template: '<div data-editor-stub />' } }))
+vi.mock('../features/editor/EntityEditor.vue', () => ({ default: { template: '<div data-editor-stub />' } }))
 vi.mock('../features/import/FileImportDialog.vue', () => ({ default: { template: '<div />' } }))
 vi.mock('../features/sync/IntegrationSettings.vue', () => ({ default: { template: '<div />' } }))
 vi.mock('../features/sync/HolidaySyncActions.vue', () => ({ default: { template: '<div />' } }))

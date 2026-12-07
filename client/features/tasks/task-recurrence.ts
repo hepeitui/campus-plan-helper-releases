@@ -1,3 +1,5 @@
+// 以上海时区和原始锚点按日、周或月展开有限可见任务实例。
+// 为列表保留必要完成历史，并按实例键修改状态，不复制实体或逐月累积日期漂移。
 import { DateTime } from 'luxon'
 import { t } from '../../i18n'
 import type { Task, TaskOccurrence, TaskStatus } from '../../shared/domain/workspace'

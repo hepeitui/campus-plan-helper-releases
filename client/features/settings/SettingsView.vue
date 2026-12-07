@@ -1,6 +1,8 @@
 <script setup lang="ts">
+// 装配工作区路径、来源刷新、记录包迁移、提醒与更新等设置区域。
+// 从工作区状态展示冲突和异常实体，将编辑与引导动作交给上层协调。
 import { useWorkspace } from '../../shared/state/workspace'
-import type { EntityKind } from '../../shared/native'
+import type { EntityKind } from '../../shared/domain/contracts'
 import HolidaySyncActions from '../sync/HolidaySyncActions.vue'
 import WorkspacePathSettings from './WorkspacePathSettings.vue'
 import XxtSourceActions from '../sync/XxtSourceActions.vue'

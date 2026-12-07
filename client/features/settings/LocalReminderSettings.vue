@@ -1,4 +1,6 @@
 <script setup lang="ts">
+// 展示并配置当前工作区的本地通知与精确提醒，区分平台能力和系统授权。
+// 保存后才展示确认状态，前台恢复重新读取权限，并忽略切换工作区或卸载后的旧响应。
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useWorkspace } from '../../shared/state/workspace'
 import type { XxtAutomationStatus, XxtAutomationSettings } from '../sync/xxt'

@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+// 公共节假日下载边界：校验来源与逐跳重定向，以有界响应返回公开节假日文本。
+// 使用独立 HTTP 客户端和超时限制，不复用学习通 Cookie、账号客户端或教务网络状态。
 //! Public holiday downloads never share account clients, cookies, or WebView networking.
 use std::time::Duration;
 use reqwest::{header::{CONTENT_TYPE, LOCATION}, redirect::Policy, Client};
