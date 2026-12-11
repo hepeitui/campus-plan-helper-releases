@@ -4,8 +4,9 @@ package org.personal.campusplanner
 
 import android.content.Context
 
-/** Native-only, read-only projection. Never attached to a WebView. */
+/** 只读投影，仅供原生代码读取，不挂载到任何 WebView。 */
 object PlannerWidgetBridge {
     init { System.loadLibrary("campus_planner_lib") }
+    // 通过 JNI 读取当前工作区的课程与任务快照，以 JSON 返回。
     external fun nativeSnapshot(context: Context): String
 }

@@ -10,27 +10,38 @@ import type { SchoolCapture } from './school-native'
 import type { Workspace } from '../../shared/domain/contracts'
 import { adapterSourceKey } from './adapter-catalog'
 
+// 提前准备教务命令、事件和工作区替身，使主窗口和浮窗共享测试状态。
 const mocks = vi.hoisted(() => ({
   capture: vi.fn(), navigate: vi.fn(), open: vi.fn(), emit: vi.fn(),
   receive: undefined as ((event: { payload: SchoolCapture }) => void) | undefined,
   workspace: undefined as Workspace | undefined,
   preview: vi.fn(), apply: vi.fn(), close: vi.fn(), dialogClosed: vi.fn(), adopt: vi.fn(),
 }))
+// 拦截预览与应用命令，观察课程草稿是否经过确认后才保存。
 vi.mock('../../shared/native', () => ({ previewImport: mocks.preview, applyImport: mocks.apply }))
+// 由用例控制当前页捕获、课表导航和教务窗口打开或关闭的结果。
 vi.mock('./school-native', () => ({
   captureSchool: mocks.capture, navigateSchoolImport: mocks.navigate, openSchoolImport: mocks.open,
   closeSchoolImport: mocks.close, resolveSchoolAdapterInteraction:vi.fn(),
 }))
+// 用测试状态替换工作区模块，让真实组件保留响应式更新流程。
 vi.mock('../../shared/state/workspace', () => ({
+  // 为组件提供由用例当前设置初始化的响应式工作区。
   useWorkspace: () => {
     const workspace = ref(mocks.workspace)
+    // 采纳操作同时记录收到的工作区并更新组件读取的状态。
     return { workspace, adopt: (updated: Workspace) => { mocks.adopt(updated); workspace.value = updated } }
   }, describeError: String,
 }))
+// 将对话框指令替换为空实现，只观察导入流程。
 vi.mock('../../shared/directives/dialog', () => ({ vDialog: {} }))
+// 提供带模拟关闭方法的当前窗口，不操作实际窗口。
 vi.mock('@tauri-apps/api/window', () => ({ getCurrentWindow: () => ({ close: vi.fn() }) }))
+// 模拟原生事件模块，使两个组件能在同一测试中交换捕获候选。
 vi.mock('@tauri-apps/api/event', () => ({
+  // 注册时保存课表捕获监听，其他事件无需转发；注销函数不操作外部资源。
   listen: vi.fn(async (name, receive) => { if(name==='school-capture-ready')mocks.receive = receive; return () => {} }),
+  // 将浮窗发出的事件和载荷原样交给可记录的测试替身。
   emit: (...args: unknown[]) => mocks.emit(...args),
 }))
 Object.defineProperty(globalThis, 'crypto', { value: webcrypto, configurable: true })
@@ -41,7 +52,9 @@ const payload: SchoolCapture = {
   status: 'manual_mapping_required', origin: 'https://xjw1.ncst.edu.cn',
   tables: [[['课程', '教师'], ...Array.from({ length: 12 }, (_, i) => [`课程${i}`, '教师'])]],
 }
+// 等待主窗口、浮窗的 Promise 回调与 Vue 更新逐步完成。
 async function settle() { for (let i = 0; i < 12; i++) { await Promise.resolve(); await nextTick() } }
+// 挂载主导入窗口和教务浮窗，并通过通用入口打开教务会话。
 async function mount() {
   dialog = document.createElement('div'); floating = document.createElement('div')
   document.body.append(dialog, floating)
@@ -54,14 +67,17 @@ async function mount() {
   url.value='https://xjw1.ncst.edu.cn';url.dispatchEvent(new Event('input'));await settle()
   ;(dialog.querySelector('.import-actions button') as HTMLButtonElement).click();await settle()
 }
+// 恢复每例的课表候选、窗口操作和预览默认结果。
 beforeEach(() => {
   vi.clearAllMocks(); mocks.receive = undefined
   mocks.workspace = undefined
   mocks.capture.mockResolvedValue(payload); mocks.navigate.mockResolvedValue(undefined)
   mocks.preview.mockResolvedValue({ previewId: 'preview-test', added: 2, updated: 0, deleted: 0 })
   mocks.close.mockResolvedValue(undefined)
+  // 模拟跨窗口投递，将浮窗发出的候选交给主窗口监听器。
   mocks.emit.mockImplementation(async (_name, value) => mocks.receive?.({ payload: value }))
 })
+// 每例结束后卸载主窗口与浮窗并清空页面。
 afterEach(() => { apps.splice(0).forEach(app => app.unmount()); document.body.replaceChildren() })
 
 describe('school capture consumer orchestration', () => {
@@ -88,7 +104,7 @@ describe('school capture consumer orchestration', () => {
     await mount()
     mocks.capture.mockRejectedValueOnce('SCHOOL_TABLE_NOT_FOUND')
     let ready!: () => void
-    // ES2022 target does not include Promise.withResolvers.
+    // 目标版本 ES2022 不支持 Promise.withResolvers。
     mocks.navigate.mockReturnValueOnce(new Promise<void>(resolve => { ready = resolve }))
     ;(entry==='floating'?floating:dialog).querySelectorAll<HTMLButtonElement>('button')[entry==='floating'?0:2]!.click()
     await settle()
@@ -121,7 +137,7 @@ describe('school capture consumer orchestration', () => {
   })
 
   it('automatically selects recognized course rows and requires review before saving', async () => {
-    mocks.workspace = { workspaceId: '8d477aad-54c9-41d4-9709-30274853b469', workspaceRevision: 0, deviceId: 'test', entities: [], settings: { cloudEnabled: false, xxtEnabled: false } }
+    mocks.workspace = { workspaceId: '8d477aad-54c9-41d4-9709-30274853b469', workspaceRevision: 0, deviceId: 'test', entities: [], settings: { xxtEnabled: false } }
     const course = '数据库原理与应用C_03\n曹如梅*\n1-4,6-16周\n1-2节\n曹妃甸校区HE座 HE-401'
     mocks.capture.mockResolvedValue({
       ...payload, tables: [
@@ -152,14 +168,14 @@ describe('school capture consumer orchestration', () => {
     expect(mocks.workspace.entities).toEqual([])
   })
   it.each(['saved', 'failed', 'stale', 'close failed'] as const)('only closes after a confirmed save: %s', async outcome => {
-    mocks.workspace = { workspaceId: '8d477aad-54c9-41d4-9709-30274853b469', workspaceRevision: 0, deviceId: 'test', entities: [], settings: { cloudEnabled: false, xxtEnabled: false } }
+    mocks.workspace = { workspaceId: '8d477aad-54c9-41d4-9709-30274853b469', workspaceRevision: 0, deviceId: 'test', entities: [], settings: { xxtEnabled: false } }
     const updated: Workspace = { ...mocks.workspace, workspaceRevision: 1 }
     mocks.capture.mockResolvedValue({ ...payload, tables: [
       [['时间', '星期一', '星期二'], ['第1节(08:30-09:15)', '数学\n1-16周\n1节', '']],
     ] })
     let resolveSave!: (workspace: Workspace) => void
     let rejectSave!: (error: Error) => void
-    // ES2022 target does not include Promise.withResolvers.
+    // 目标版本 ES2022 不支持 Promise.withResolvers。
     mocks.apply.mockReturnValueOnce(new Promise<Workspace>((resolve, reject) => { resolveSave = resolve; rejectSave = reject }))
     if (outcome === 'close failed') mocks.close.mockRejectedValueOnce(new Error('WINDOW_CLOSE_FAILED'))
     await mount()
@@ -197,7 +213,7 @@ describe('school capture consumer orchestration', () => {
     }
   })
   it('shows actionable Chinese diagnostics instead of raw field names for unsupported captures', async () => {
-    mocks.workspace = { workspaceId: '8d477aad-54c9-41d4-9709-30274853b469', workspaceRevision: 0, deviceId: 'test', entities: [], settings: { cloudEnabled: false, xxtEnabled: false } }
+    mocks.workspace = { workspaceId: '8d477aad-54c9-41d4-9709-30274853b469', workspaceRevision: 0, deviceId: 'test', entities: [], settings: { xxtEnabled: false } }
     await mount()
     dialog.querySelectorAll<HTMLButtonElement>('button')[2]!.click();await settle()
     const date = dialog.querySelector<HTMLInputElement>('input[type="date"]')!
@@ -211,7 +227,7 @@ describe('school capture consumer orchestration', () => {
     expect(mocks.preview).not.toHaveBeenCalled()
   })
   it('asks once for missing school times and never submits unconfirmed manual times',async()=>{
-    mocks.workspace={workspaceId:'8d477aad-54c9-41d4-9709-30274853b469',workspaceRevision:0,deviceId:'test',entities:[],settings:{cloudEnabled:false,xxtEnabled:false}}
+    mocks.workspace={workspaceId:'8d477aad-54c9-41d4-9709-30274853b469',workspaceRevision:0,deviceId:'test',entities:[],settings:{xxtEnabled:false}}
     mocks.capture.mockResolvedValue({...payload,tables:[[['时间','星期一','星期二'],['第1节','数学\n1-16周\n1-2节',''],['第2节','数学\n1-16周\n1-2节','']]]})
     await mount();dialog.querySelectorAll<HTMLButtonElement>('button')[2]!.click();await settle()
     const date=dialog.querySelector<HTMLInputElement>('input[type=date]')!;date.value='2026-09-07';date.dispatchEvent(new Event('input'));await settle()
@@ -235,7 +251,7 @@ describe('school capture consumer orchestration', () => {
         importSourceKey:adapterSourceKey('generic','generic-auto'),
         sections:[{section:1,start:'08:30',end:'10:05'},{section:2,start:'19:10',end:'20:50'}],
       }}],
-    }],settings:{cloudEnabled:false,xxtEnabled:false}}
+    }],settings:{xxtEnabled:false}}
     mocks.capture.mockResolvedValue({...payload,tables:[[['时间','星期一','星期二'],['第1节','新数学\n1-16周\n1-2节',''],['第2节','新数学\n1-16周\n1-2节','']]]})
     await mount();dialog.querySelectorAll<HTMLButtonElement>('button')[2]!.click();await settle()
     expect(dialog.querySelector<HTMLInputElement>('input[type=date]')!.value).toBe('2026-09-07')

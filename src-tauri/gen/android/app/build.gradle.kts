@@ -23,6 +23,7 @@ val releaseSigningEnvironment = listOf(
     "ANDROID_KEY_PASSWORD",
 ).associateWith { providers.environmentVariable(it).orNull }
 
+// 注册发布签名门禁，任务执行时要求签名环境变量全部可用。
 val validateProductionSigning = tasks.register("validateProductionSigning") {
     val missingVariables = releaseSigningEnvironment.filterValues { it.isNullOrBlank() }.keys
     doLast {
@@ -33,6 +34,7 @@ val validateProductionSigning = tasks.register("validateProductionSigning") {
     }
 }
 
+// 让所有名称含 Release 的任务先完成签名门禁检查。
 tasks.configureEach {
     if (name.contains("Release", ignoreCase = true)) {
         dependsOn(validateProductionSigning)

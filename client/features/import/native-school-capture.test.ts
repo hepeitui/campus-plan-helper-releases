@@ -5,14 +5,18 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 
 const script = readFileSync('src-tauri/src/school_table_capture.js', 'utf8')
+const extract = new Function('document', 'TextEncoder', 'window', `return (${script}\n)`)
+// 用合成页面和会话数据运行原生捕获脚本，返回它实际提取的候选。
 function capture(html: string, session: Record<string, unknown> = {}) {
   document.body.innerHTML = html
   Object.defineProperty(document, 'readyState', { configurable: true, value: 'complete' })
+  // 让测试 DOM 把无 hidden 属性的元素视为可见，以模拟 WebView 布局。
   vi.spyOn(Element.prototype, 'getClientRects').mockImplementation(function(this: Element) {
     return (this.hasAttribute('hidden') ? [] : [{ width: 10, height: 10 }]) as unknown as DOMRectList
   })
-  return new Function('document', 'TextEncoder', 'window', `return ${script}`)(document, TextEncoder, session)
+  return extract(document, TextEncoder, session)
 }
+// 每例后恢复布局相关替换并清除测试页面。
 afterEach(() => { vi.restoreAllMocks(); document.body.replaceChildren() })
 
 describe('authenticated WebView table extraction', () => {
@@ -41,6 +45,7 @@ describe('authenticated WebView table extraction', () => {
 
 describe('bounded family session extraction', () => {
   const zfRow = { kcmc: '数据库', xm: '老师', xqj: '1', jcs: '1-2', zcd: '1-16周', cdmc: 'A101' }
+  // 将数据包装成教务页面内嵌的 JSON 脚本标签。
   const embedded = (value: unknown) => `<script type="application/json">${JSON.stringify(value)}</script>`
 
   it('parses JSON-string page globals and strips credentials without evaluating expressions', () => {
@@ -58,6 +63,7 @@ describe('bounded family session extraction', () => {
   })
 
   it('reads authenticated own page variables without getters or storage', () => {
+    // 记录敏感属性取值器是否被调用，若调用则立即抛错。
     const getter = vi.fn(() => { throw new Error('credential getter executed') })
     const session = { kbxx_json: { kbList: [zfRow] } }
     Object.defineProperty(session, 'kbxx', { get: getter })
@@ -115,9 +121,10 @@ describe('bounded family session extraction', () => {
     child.body.innerHTML = embedded({ kbList: [zfRow] })
     Object.defineProperty(child, 'readyState', { configurable: true, value: 'complete' })
     Object.defineProperty(document, 'readyState', { configurable: true, value: 'complete' })
-    const result = new Function('document', 'TextEncoder', 'window', `return ${script}`)(document, TextEncoder, {})
+    const result = extract(document, TextEncoder, {})
     expect(result.protocolData).toEqual({ kbList: [zfRow] })
+    // 让框架文档的取值器模拟浏览器拒绝跨源访问。
     Object.defineProperty(frame, 'contentDocument', { configurable: true, get() { throw new Error('cross-origin') } })
-    expect(new Function('document', 'TextEncoder', 'window', `return ${script}`)(document, TextEncoder, {}).protocolData).toBeUndefined()
+    expect(extract(document, TextEncoder, {}).protocolData).toBeUndefined()
   })
 })

@@ -14,6 +14,7 @@ export interface RefreshSourcesOptions {
   storage?: Storage
 }
 
+// 并行刷新节假日和学习通，分别返回启用状态与结果；也可传入独立的节假日状态或取数方式。
 export async function refreshSources(options: RefreshSourcesOptions = {}): Promise<RefreshSourceResult[]> {
   const controller = options.holidayState || options.storage || options.fetcher ? createHolidayController({ state: options.holidayState, storage: options.storage, fetcher: options.fetcher }) : holidayController()
   const holidayState = controller.state.value
@@ -21,6 +22,7 @@ export async function refreshSources(options: RefreshSourcesOptions = {}): Promi
   jobs.push(holidayState.enabled
     ? controller.refresh(true).then(next => ({ source: 'holidays' as const, enabled: true, ok: !next.lastError, message: next.lastError ? t('refresh.holidays-error', { error: next.lastError }) : t('refresh.holidays-complete') }))
     : Promise.resolve({ source: 'holidays', enabled: false, ok: true, message: t('refresh.holidays-disabled') }))
+  // 先核对定期同步授权，再从原生端读取并仅采纳仍匹配当前工作区的已保存结果。
   jobs.push((async (): Promise<RefreshSourceResult> => {
     try {
       const state = await xxtSyncStatus()

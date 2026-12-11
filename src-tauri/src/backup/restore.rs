@@ -5,7 +5,8 @@ use super::format::TransferBody;
 use crate::{local_store::LocalStore,model::Workspace};
 type Result<T,E=String> = std::result::Result<T,E>;
 
-/// File replacement never imports learning records or touches login storage.
+// 验证记录包后，按预览修订替换当前工作区的业务数据，不切换工作区。
+/// 用文件覆盖数据时，不导入学习通记录，也不改动登录存储。
 pub async fn apply(store:&LocalStore,body:TransferBody,revision:u64)->Result<Workspace> {
     if body.format!=1 {return Err("TRANSFER_FORMAT_INVALID".into());}
     body.snapshot.validate().map_err(|_|"TRANSFER_FORMAT_INVALID")?;

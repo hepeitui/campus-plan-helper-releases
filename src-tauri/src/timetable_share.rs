@@ -17,9 +17,13 @@ struct Course {id:String,source_id:String,semester_id:String,source:String,exter
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, rename_all="camelCase")]
 struct Exception {id:String,course_id:String,original_date:String,kind:String,date:Option<String>,start:Option<String>,end:Option<String>}
+// 确认时间是严格的 ASCII HH:MM 格式，且处在 24 小时制范围内。
 fn clock(s:&str)->bool {s.len()==5&&s.as_bytes().iter().enumerate().all(|(i,b)|if i==2 {*b==b':'}else{b.is_ascii_digit()})&&s[..2].parse::<u8>().is_ok_and(|n|n<24)&&s[3..].parse::<u8>().is_ok_and(|n|n<60)}
+// 确认日期真实有效，并严格使用 YYYY-MM-DD 的格式。
 fn date(s:&str)->bool {chrono::NaiveDate::parse_from_str(s,"%Y-%m-%d").is_ok_and(|d|d.format("%Y-%m-%d").to_string()==s)}
+// 只接受有界的课表分享数据，并核对学期、课程和例外的格式及引用关系。
 pub fn validate_payload(payload:&str)->Result<(),String> {
+    // 返回不带输入内容的统一校验错误，避免把分享载荷写进错误信息。
     let invalid=||"INVALID_TIMETABLE_SHARE".to_string();
     if payload.len()>MAX {return Err(invalid());}
     let share:Share=serde_json::from_str(payload).map_err(|_|invalid())?;
@@ -45,6 +49,7 @@ pub fn validate_payload(payload:&str)->Result<(),String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    // 用有效课表作对照，检查私有字段、超限数据和无效课表引用会被拒绝。
     #[test] fn rejects_private_fields_and_invalid_utf8_shape(){
         let empty=r#"{"type":"campus-planner.calendar-share","version":1,"workspaceId":"source","createdAt":"2026-11-28T00:00:00Z","semesters":[],"courses":[],"exceptions":[]}"#;
         assert!(validate_payload(empty).is_ok());
@@ -62,6 +67,7 @@ mod tests {
         assert!(validate_payload(&course.replace("\"semesterId\":\"s\"","\"semesterId\":\"missing\"")).is_err());
         assert!(validate_payload(&course.replace("\"title\":\"数学\"","\"title\":\"数学\",\"cookie\":\"secret\"")).is_err());
     }
+    // 确认含学习记录和凭据的分享载荷会被拒绝，且错误不会包含其中的秘密。
     #[test] fn rejects_learning_records_without_echoing_secrets(){
         let payload=r#"{"type":"campus-planner.calendar-share","version":1,"workspaceId":"source","createdAt":"2026-11-28T00:00:00Z","semesters":[],"courses":[],"exceptions":[],"xxt":{"credentials":{"username":"private-student","password":"private-password"},"records":{"format":3,"workspaceId":"source","entities":[{"id":"task","kind":"task","versions":[]}]}}}"#;
         assert_eq!(validate_payload(payload).unwrap_err(),"INVALID_TIMETABLE_SHARE");

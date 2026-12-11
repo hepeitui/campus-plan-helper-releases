@@ -4,9 +4,11 @@ import { describe, expect, it, vi } from 'vitest'
 import { buildCalendarSharePreview, parseCalendarShare } from './calendar-share'
 import { projectWorkspace } from '../../shared/domain/workspace'
 import type { Workspace } from '../../shared/domain/contracts'
+// 生成带固定格式元数据的公开课表 JSON，供解析测试使用。
 const serializeCalendarShare=(value:typeof input)=>JSON.stringify({...value,type:'campus-planner.calendar-share',version:1,createdAt:'2026-11-28T00:00:00Z'})
 const input={workspaceId:'sender',semesters:[{id:'s',name:'秋季',timezone:'Asia/Shanghai' as const,week1Monday:'2026-09-07',weekCount:20,sections:[{section:1,start:'08:35',end:'09:20'}]}],courses:[{id:'c',sourceId:'private-account-key',semesterId:'s',source:'file' as const,externalId:'private-external',title:'数学',teacher:null,location:'一教',weekday:1 as const,startSection:1,endSection:1,weeks:[1,2]}],exceptions:[{id:'e',courseId:'c',originalDate:'2026-09-07',kind:'move' as const,date:'2026-09-08',start:'10:15',end:'11:00'}]}
-const empty=():Workspace=>({workspaceId:'receiver',workspaceRevision:3,deviceId:'device',settings:{cloudEnabled:false,xxtEnabled:false},entities:[]})
+// 创建尚无实体且关闭同步功能的接收工作区。
+const empty=():Workspace=>({workspaceId:'receiver',workspaceRevision:3,deviceId:'device',settings:{xxtEnabled:false},entities:[]})
 describe('public timetable files',()=>{
  it('roundtrips real times and exceptions through the workspace projection',async()=>{
   const text=serializeCalendarShare(input)

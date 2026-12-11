@@ -3,8 +3,11 @@
 // 检查无原生环境的断开状态，以及记住登录同意与取消请求的准确参数传递。
 import { afterEach, expect, it, vi } from 'vitest'
 import { cancelXxtLogin, connectXxtSync, xxtNativeAvailable, xxtSyncStatus } from './xxt-native'
+// 提前创建原生调用替身和可切换的 IPC 能力标记。
 const native = vi.hoisted(() => ({ available: true, invoke: vi.fn() }))
+// 模拟 Tauri 模块；环境判断读取用例提供的能力标记而非浏览器标识。
 vi.mock('@tauri-apps/api/core', () => ({ isTauri: () => native.available, invoke: native.invoke }))
+// 还原用例替换的全局变量，以及默认可用的原生能力。
 afterEach(() => { vi.unstubAllGlobals(); native.available = true })
 it('supports Android inside native IPC', () => {
   vi.stubGlobal('navigator', { userAgent: 'Mozilla/5.0 (Linux; Android 14)' })

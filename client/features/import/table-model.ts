@@ -30,6 +30,7 @@ const fieldHeaders: Record<ImportField, string[]> = {
   weeks: ['教学周', '周次', 'weeks'], teacher: ['教师', '任课教师', 'teacher'],
   location: ['地点', '教室', 'location'], externalId: ['稳定排课 ID', 'externalId'],
 }
+// 按已知中英文表头别名定位各导入字段的首个匹配列。
 export function automaticMapping(input: ImportTable): ColumnMapping {
   const mapping: ColumnMapping = {}
   for (const field of Object.keys(fieldHeaders) as ImportField[]) {
@@ -38,15 +39,18 @@ export function automaticMapping(input: ImportTable): ColumnMapping {
   }
   return mapping
 }
+// 将矩阵首行作为表头，为空白列生成编号，并保留解析错误。
 export function table(matrix: string[][], errors: RowError[] = []): ImportTable {
   if (!matrix.length) return { headers: [], rows: [], errors: [...errors, { row: 1, field: 'file', message: t('import.errors.empty-table') }] }
   return { headers: matrix[0]!.map((value, i) => value.trim() || t('import.column-number', { index: i + 1 })), rows: matrix.slice(1), errors }
 }
+// 按固定的对象键顺序递归序列化，供去重和稳定标识使用。
 export function canonical(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`
   if (value && typeof value === 'object') return `{${Object.entries(value).sort(([a], [b]) => a.localeCompare(b)).map(([key, v]) => `${JSON.stringify(key)}:${canonical(v)}`).join(',')}}`
   return JSON.stringify(value) ?? 'null'
 }
+// 将中文星期或数字文本转成星期数值，范围由调用方校验。
 export function weekday(value: string): number {
   const chinese = value.replace(/^(星期|周)/, '')
   const found = ['一', '二', '三', '四', '五', '六', '日'].indexOf(chinese === '天' ? '日' : chinese)

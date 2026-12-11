@@ -8,20 +8,25 @@ import { t } from '../../i18n'
 const headers = ['课程名称', '星期', '开始节次', '结束节次', '教学周', '教师', '地点', '稳定排课 ID']
 type JsonObject = Record<string, unknown>
 type Slot = { number: number; startTime: string; endTime: string }
+// 判断输入是否为可读取字段的非数组对象。
 const object = (value: unknown): value is JsonObject => !!value && typeof value === 'object' && !Array.isArray(value)
+// 校验输入是指定范围内的整数，不把数字字符串转成数字。
 function integer(value: unknown, min: number, max: number): number {
   if (typeof value !== 'number' || !Number.isInteger(value) || value < min || value > max) throw new Error(t('import.shiguang.integer-range', { min, max }))
   return value
 }
+// 校验并返回严格符合 24 小时制 HH:mm 格式的时间。
 function time(value: unknown): string {
   if (typeof value !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(value)) throw new Error(t('import.shiguang.clock-format'))
   return value
 }
+// 校验并返回适配器传入的真实日期。
 function date(value: unknown): string {
   if (typeof value !== 'string') throw new Error(t('import.shiguang.date-format'))
   dateDay(value)
   return value
 }
+// 校验作息数组，拒绝重复的节次编号或结束不晚于开始的时间段。
 function slots(value: unknown): Slot[] {
   if (!Array.isArray(value)) throw new Error(t('import.shiguang.slots-array'))
   const seen = new Set<number>()
@@ -33,16 +38,19 @@ function slots(value: unknown): Slot[] {
     return { number, startTime, endTime }
   })
 }
+// 读取可选文本；缺失时返回空串，不接受其他类型。
 function optionalText(value: unknown): string {
   if (value === undefined || value === null) return ''
   if (typeof value !== 'string') throw new Error(t('import.shiguang.text-field'))
   return value.trim()
 }
 
-/** Pure preparation: callers preview table with the returned semester before saving either. */
+/** 只准备数据，不执行保存：调用方应先用返回的学期预览表格，再保存学期或表格。 */
+// 按实际上课日期应用组合作息，归一为课程表格和用于预览的学期副本。
 export function prepareShiguangImport(payload: unknown, semester: Semester): { table: ImportTable; semester: Semester } {
   const table: ImportTable = { headers: [...headers], rows: [], rowMetadata: [], errors: [], recognizedGrid: true, detectedType: t('import.shiguang-type') }
   const settings: Semester = { ...semester, sections: semester.sections.map(section => ({ ...section })) }
+  // 将解析错误归到指定行和字段；非 Error 值显示通用提示。
   const fail = (row: number, field: string, error: unknown) => table.errors.push({ row, field, message: error instanceof Error ? error.message : t('import.shiguang.invalid-data') })
   if (!object(payload)) { fail(1, 'payload', new Error(t('import.shiguang.payload-object'))); return { table, semester: settings } }
   let base: Slot[] = []
@@ -127,7 +135,7 @@ export function prepareShiguangImport(payload: unknown, semester: Semester): { t
     table.errors = table.errors.filter(error => !missingTime.includes(error))
     table.errors.push({ row: missingTime[0]!.row, field: 'sections', context: [...new Set(missingTime.map(error => error.context).filter(Boolean))].join('、'), message: t('import.shiguang.missing-school-times', { details: [...new Set(missingTime.map(error => t('import.context-error', { context: error.context ?? t('import.course'), error: error.message })))].join('；') }) })
   }
-  // Sorting before allocating makes both section numbers and identities independent of input order.
+  // 先排序再分配，确保节次编号和标识都不受输入顺序影响。
   groups.sort((a, b) => JSON.stringify([a.start, a.end, a.identity]).localeCompare(JSON.stringify([b.start, b.end, b.identity])))
   const seen = new Set<string>()
   for (const group of groups) {

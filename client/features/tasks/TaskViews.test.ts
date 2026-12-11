@@ -10,23 +10,31 @@ import { adopt, useWorkspace } from '../../shared/state/workspace'
 import type { Command, Workspace } from '../../shared/domain/contracts'
 import { t } from '../../i18n'
 
+// 在模块替换执行前创建可供测试控制的 IPC 替身。
 const boundary = vi.hoisted(() => ({ invoke: vi.fn() }))
+// 模块替身以可控函数接管 IPC。
+// isTauri 固定返回 false，模拟非桌面环境。
 vi.mock('@tauri-apps/api/core', () => ({ isTauri: () => false, invoke: boundary.invoke }))
 let app: App, host: HTMLElement, data: Workspace
 const edited = vi.fn()
 const created = vi.fn()
+// 等待异步工作区更新和 Vue 渲染落定，再读取页面。
 async function settle() { for (let i = 0; i < 8; i++) { await Promise.resolve(); await nextTick() } }
+// 按无障碍名称找到操作按钮，找不到时立即报出断言失败。
 function control(label: string) { const found = host.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`); expect(found).not.toBeNull(); return found! }
+// 写入并加载一条固定修订号的任务，方便验证后续提交。
 function seed(payload: Record<string, unknown>) {
   data.entities = [{ id: 'task-one', kind: 'task', revision: 7, versions: [{ versionId: 'v7', clock: { synthetic: 7 }, deleted: false, payload }] }]
   adopt(structuredClone(data))
 }
+// 每例固定时间、初始化工作区，并挂载任务列表。
 beforeEach(async () => {
   edited.mockReset()
   created.mockReset()
   vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2026-11-25T00:00:00+08:00'))
-  data = { workspaceId: 'task-consumer', workspaceRevision: 7, deviceId: 'synthetic', entities: [], settings: { cloudEnabled: false, xxtEnabled: false } }
+  data = { workspaceId: 'task-consumer', workspaceRevision: 7, deviceId: 'synthetic', entities: [], settings: { xxtEnabled: false } }
   boundary.invoke.mockReset()
+  // 模拟保存端核对预期修订号、更新实体并返回新的工作区。
   boundary.invoke.mockImplementation(async (name: string, args: { command: Command; expectedRevision: number }) => {
     if (name !== 'commit') throw new Error('Unexpected IPC ' + name)
     const command: Command = JSON.parse(JSON.stringify(args.command))
@@ -40,9 +48,12 @@ beforeEach(async () => {
   vi.spyOn(window, 'confirm').mockReturnValue(true)
   seed({ title: '作业', status: 'done', due: '2026-11-25T12:00:00+08:00' })
   host = document.createElement('div'); document.body.append(host)
+  // setup 将测试组件接入响应式工作区。
+  // 计算属性从当前工作区投影任务；返回的渲染函数将投影交给列表，并记录编辑和创建事件。
   app = createApp({ setup() { const { workspace } = useWorkspace(); const tasks = computed(() => projectWorkspace(workspace.value!).tasks); return () => h(TaskViews, { tasks: tasks.value, onEdit: edited, onCreate: created }) } })
   app.mount(host); await settle()
 })
+// 每例结束后卸载列表、移除容器，并恢复计时器和替身。
 afterEach(() => { app?.unmount(); host?.remove(); vi.useRealTimers(); vi.restoreAllMocks() })
 
 it('deletes completed tasks directly from the list using the current entity revision', async () => {
@@ -54,6 +65,8 @@ it('deletes completed tasks directly from the list using the current entity revi
 
 it('retains a failed deletion and disables repeated actions until it settles', async () => {
   let fail!: (reason: Error) => void
+  // 暂缓首次提交，模拟请求尚未结束。
+  // Promise 的执行函数保存拒绝入口，供测试在检查禁用状态后主动触发失败。
   boundary.invoke.mockImplementationOnce(() => new Promise((_resolve, reject) => { fail = reject }))
   const remove = control(t('tasks.delete-label', { title: '作业' })); remove.click(); await settle()
   expect(remove.disabled).toBe(true)
@@ -96,10 +109,12 @@ it('deletes completed unscheduled tasks', async () => {
   expect(data.entities[0].versions[0].deleted).toBe(true)
 })
 
+// 用不同的实体标识批量写入并加载测试任务，供列表排序等场景使用。
 function seedTasks(payloads: Record<string, unknown>[]) {
   data.entities = payloads.map<Workspace['entities'][number]>((payload, index) => ({ id: 'task-' + index, kind: 'task', revision: 7, versions: [{ versionId: 'v7', clock: { synthetic: 7 }, deleted: false, payload }] }))
   adopt(structuredClone(data))
 }
+// 按页面顺序提取任务按钮的标题文字，忽略日期和备注子元素。
 const titles = () => [...host.querySelectorAll('.task-row .task-name')].map(button => [...button.childNodes].filter(node => node.nodeType === Node.TEXT_NODE).map(node => node.textContent).join('').trim())
 
 it('orders unfinished tasks before completed tasks, retaining date ordering regardless of priority', async () => {

@@ -12,7 +12,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.personal.campusplanner.localplatform.R
 
+// 把一条课程或任务的标题与详情组合成可展示条目。
 internal data class PlannerWidgetItem(val title: String, val detail: String)
+// 保存一次小组件刷新使用的日期范围、条目列表和读取状态。
 internal data class PlannerWidgetSnapshot(
     val date: String = "", val weekStart: String = "", val weekEnd: String = "",
     val updatedAt: String = "", val courses: List<PlannerWidgetItem> = emptyList(),
@@ -20,10 +22,13 @@ internal data class PlannerWidgetSnapshot(
     val error: Boolean = false
 ) {
     companion object {
+        // 创建读取失败快照，使界面能区分错误与日程为空。
         fun failure() = PlannerWidgetSnapshot(error = true)
+        // 将原生返回的 JSON 解析为展示快照，原生错误转为失败状态。
         fun parse(raw: String): PlannerWidgetSnapshot {
             val json = JSONObject(raw)
             if (json.has("error")) return failure()
+            // 检查各条目含有标识，再取出小组件需要显示的标题和详情。
             fun items(array: JSONArray): List<PlannerWidgetItem> = List(array.length()) { index ->
                 val item = array.getJSONObject(index)
                 item.getString("id")
@@ -37,18 +42,20 @@ internal data class PlannerWidgetSnapshot(
 }
 
 internal object PlannerWidgetRenderer {
+    // 根据每个实例的最小可用高度渲染并更新课程和任务小组件。
     fun updateAll(context: Context, snapshot: PlannerWidgetSnapshot) {
         val manager = AppWidgetManager.getInstance(context)
         for (tasks in listOf(false, true)) {
             for (id in PlannerWidgetScheduler.ids(context, tasks)) {
                 val options = manager.getAppWidgetOptions(id)
-                // Use the smaller supported height so both launcher orientations remain readable.
+                // 采用支持的较小高度，确保桌面在横屏和竖屏下都能看清内容。
                 val height = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, if (tasks) 320 else 240)
                 manager.updateAppWidget(id, render(context, id, tasks, height, snapshot))
             }
         }
     }
 
+    // 为指定小组件组装视图，按高度和字号分配条目并绑定点击操作。
     internal fun render(context: Context, id: Int, tasks: Boolean, height: Int, snapshot: PlannerWidgetSnapshot): RemoteViews {
         val views = RemoteViews(context.packageName, R.layout.planner_widget)
         views.setTextViewText(R.id.widget_title, if (tasks) "任务" else "今日课程与日程")
@@ -63,11 +70,13 @@ internal object PlannerWidgetRenderer {
         views.setOnClickPendingIntent(R.id.widget_refresh, PendingIntent.getBroadcast(context, id, refresh,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
         views.removeAllViews(R.id.widget_content)
+        // 在小组件内容区添加标题或辅助说明。
         fun text(value: String, secondary: Boolean = false) {
             val row = RemoteViews(context.packageName, if (secondary) R.layout.planner_widget_caption else R.layout.planner_widget_section)
             row.setTextViewText(R.id.widget_text, value)
             views.addView(R.id.widget_content, row)
         }
+        // 绘制一个条目分组，显示空态或超出容量的条目数。
         fun section(label: String, entries: List<PlannerWidgetItem>, capacity: Int, empty: String) {
             text("${entries.size} 项 · $label")
             if (entries.isEmpty()) text(empty, true)

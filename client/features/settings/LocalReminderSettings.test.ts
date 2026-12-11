@@ -4,19 +4,29 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createApp, nextTick, ref, type App } from 'vue'
 import LocalReminderSettings from './LocalReminderSettings.vue'
+// 提前创建供原生提醒模块替身使用的能力标志和操作记录。
 const mocks = vi.hoisted(() => ({ available: true, status: vi.fn(), configure: vi.fn(), permission: vi.fn(), settings: vi.fn() }))
 const workspace = ref({ workspaceId: 'workspace' })
+// 用可切换的测试工作区替代应用状态；useWorkspace 返回同一个响应式标识。
 vi.mock('../../shared/state/workspace', () => ({ useWorkspace: () => ({ workspace }) }))
+// 替换原生提醒调用；xxtNativeAvailable 读取测试设定的可用性。
 vi.mock('../sync/xxt-native', () => ({ xxtNativeAvailable: () => mocks.available, xxtAutomationStatus: mocks.status, configureXxtAutomation: mocks.configure, requestXxtNotificationPermission: mocks.permission, openXxtAutomationSettings: mocks.settings }))
 const state = { settings: { backgroundEnabled: false, systemNotificationsEnabled: false, exactRemindersEnabled: false }, backgroundState: 'disabled', notificationPermission: 'denied', exactAlarmPermission: 'unknown', launchAtLogin: false, lastRunAt: null, nextRunAt: null, lastError: null }
 let app: App | undefined
+// 等待提醒操作的微任务和 Vue 的 DOM 更新。
 async function settle() { for (let i = 0; i < 16; i++) await Promise.resolve(); await nextTick() }
+// 挂载提醒设置组件，等待初次读取完成后返回测试容器。
 async function mount() { const host = document.createElement('div'); document.body.append(host); app = createApp(LocalReminderSettings); app.mount(host); await settle(); return host }
+// 根据可见标签找到对应的提醒复选框。
 function input(host: HTMLElement, text: string) { return Array.from(host.querySelectorAll('label')).find(label => label.textContent?.includes(text))!.querySelector('input')! }
+// 根据按钮文案定位要点击的提醒操作。
 function button(host: HTMLElement, text: string) { return Array.from(host.querySelectorAll('button')).find(value => value.textContent?.includes(text))! }
-// ES2022 does not expose Promise.withResolvers.
+// ES2022 不支持 Promise.withResolvers。
+// 暴露 Promise 的完成函数，让测试决定原生操作何时返回。
 function deferred() { let resolve!: (value: unknown) => void; const promise = new Promise(done => { resolve = done }); return { promise, resolve } }
+// 为每个用例恢复默认工作区和 Windows 权限状态；保存替身将提交的字段合并到初始设置。
 beforeEach(() => { workspace.value = { workspaceId: 'workspace' }; mocks.available = true; mocks.status.mockResolvedValue(state); mocks.configure.mockImplementation(async patch => ({ ...state, settings: { ...state.settings, ...patch } })); mocks.permission.mockResolvedValue({ ...state, notificationPermission: 'granted' }); vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Windows NT 10.0') })
+// 卸载提醒设置组件并清理 DOM 与模拟调用，避免影响下一用例。
 afterEach(() => { app?.unmount(); app = undefined; document.body.innerHTML = ''; vi.restoreAllMocks(); vi.resetAllMocks() })
 it('configures offline reminders with one field and the expected workspace, without an account', async () => { const host = await mount(); input(host, '开启系统通知').click(); await settle(); expect(mocks.status).toHaveBeenCalledWith('workspace'); expect(mocks.configure).toHaveBeenCalledWith({ systemNotificationsEnabled: true }, 'workspace'); expect(host.textContent).toContain('无需学习通登录'); expect(host.textContent).toContain('退出后不能提醒'); expect(host.textContent).not.toContain('关闭界面后后台运行') })
 it('honestly disables native controls in a browser', async () => { mocks.available = false; const host = await mount(); expect(host.textContent).toContain('浏览器无法配置'); expect(host.querySelector('input')).toBeNull(); expect(mocks.status).not.toHaveBeenCalled() })

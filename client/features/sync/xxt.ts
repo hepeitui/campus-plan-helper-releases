@@ -19,6 +19,7 @@ export interface XxtStatus {
 }
 export interface XxtPreview { preview: ImportPreview; items: XxtRecord[]; notes: string[] }
 export interface XxtSyncResult { workspace: Workspace; status: XxtStatus }
+// 新建未登录、未启用同步且没有历史结果的状态，默认间隔为 60 分钟。
 export const emptyXxtStatus = (): XxtStatus => ({
   connected: false, remembered: false, credentialsSaved: false, enabled: false, intervalMinutes: 60,
   categories: [], lastSuccess: null, lastError: null,

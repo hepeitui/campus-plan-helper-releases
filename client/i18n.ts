@@ -4,7 +4,7 @@
  */
 import { i18n } from './locales'
 
-// Share the application composer without requiring component-level plugin injection.
+// 直接共享应用级 composer，无需依赖组件的插件注入。
 export function useI18n() {
   return i18n.global
 }

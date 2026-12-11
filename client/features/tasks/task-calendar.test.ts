@@ -8,11 +8,13 @@ import type { Entity, Workspace } from '../../shared/domain/contracts'
 import { taskColor } from './task-color'
 
 const task: Task = { id: 'shared-task', title: '提交作业', status: 'todo' }
+// 将任务包装成可由真实工作区投影读取的单版本实体。
 function entity(value: Task): Entity {
   return { id: value.id, kind: 'task', revision: 1, versions: [{ versionId: 'A:1', clock: { A: 1 }, deleted: false, payload: { ...value } }] }
 }
+// 用给定实体搭建关闭同步的测试工作区，供各视图共享同一份输入。
 function workspace(entities: Entity[]): Workspace {
-  return { workspaceId: 'workspace', workspaceRevision: 1, deviceId: 'A', settings: { cloudEnabled: false, xxtEnabled: false }, entities }
+  return { workspaceId: 'workspace', workspaceRevision: 1, deviceId: 'A', settings: { xxtEnabled: false }, entities }
 }
 
 describe('task calendar consumer projection', () => {
@@ -151,6 +153,7 @@ describe('task calendar consumer projection', () => {
     }
   })
   it('shares untimed assignment and exam omission across calendar, today, list, board and timeline without changing saved tasks', () => {
+    // 生成带来源绑定的待办，并允许测试覆盖日期等字段。
     const assignment = (id: string, extra: Partial<Task> = {}): Task => ({ id, title: id, status: 'todo', sourceId: `binding-${id}`, ...extra })
     const tasks: Task[] = [
       assignment('hidden'),

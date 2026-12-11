@@ -34,13 +34,15 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class UpdateError(Exception):
-    """Expected remote-data, validation, or transaction failure."""
+    """表示预期内的远端数据、校验或事务错误。"""
 
 
+# 计算资源字节的 SHA-256 十六进制摘要，供三方合并判断内容是否变化。
 def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
+# 校验资源名为安全的相对路径，并拒绝会在 Windows 上产生别名的名称。
 def safe_path(name):
     if not isinstance(name, str) or not name or any(c in name for c in '\\:"<>|?*') or any(ord(c) < 32 for c in name):
         raise UpdateError("Unsafe resource path: " + repr(name))
@@ -54,10 +56,12 @@ def safe_path(name):
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
+    # 拒绝下载重定向，确保请求只访问已批准的上游地址。
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         raise UpdateError("Unexpected download redirect")
 
 
+# 仅从批准的上游接口或指定提交归档下载数据，并限制等待时间和响应大小。
 def download(url):
     if url != API and not (url.startswith(ARCHIVE) and SHA.fullmatch(url[len(ARCHIVE):])):
         raise UpdateError("Unapproved upstream URL")
@@ -72,6 +76,7 @@ def download(url):
     return body
 
 
+# 在内存中校验 ZIP 条目的路径、类型和展开大小，只返回适配器相关文件。
 def unpack(body):
     result = {}
     seen = set()
@@ -111,6 +116,7 @@ def unpack(body):
     return result
 
 
+# 解析 JSON 元数据，并将编码或格式错误统一报告为更新错误。
 def load_json(data):
     try:
         return json.loads(data)
@@ -118,10 +124,12 @@ def load_json(data):
         raise UpdateError("Invalid JSON metadata") from error
 
 
+# 用安全加载器读取 YAML 元数据，要求顶层是映射且所有键都是不重复的字符串。
 def metadata(data):
     class UniqueLoader(yaml.SafeLoader):
         pass
 
+    # 构造 YAML 映射，拒绝非字符串键和会覆盖已有值的重复键。
     def mapping(loader, node):
         result = {}
         for key_node, value_node in node.value:
@@ -141,6 +149,7 @@ def metadata(data):
     return value
 
 
+# 校验资源路径是否冲突、学校和适配器结构是否完整、脚本引用是否存在，并返回学校数。
 def validate(files):
     aliases = {}
     file_names = set(files)
@@ -202,6 +211,7 @@ def validate(files):
     return len(schools)
 
 
+# 读取本地资源为相对路径到字节的映射，用于合并和并发检查；不允许符号链接。
 def inventory(directory):
     result = {}
     for path in directory.rglob("*"):
@@ -214,6 +224,7 @@ def inventory(directory):
     return result
 
 
+# 加载同目录的资源生成脚本，复用目录清单和 Rust 索引的生成逻辑。
 def vendor_module():
     spec = importlib.util.spec_from_file_location("school_adapter_vendor", Path(__file__).with_name("vendor-school-adapters.py"))
     module = importlib.util.module_from_spec(spec)
@@ -221,6 +232,7 @@ def vendor_module():
     return module
 
 
+# 按通过校验的相对路径将文件写入目标目录，并创建缺失的父目录。
 def write_tree(directory, files):
     for name, data in files.items():
         path = directory / safe_path(name)
@@ -228,6 +240,7 @@ def write_tree(directory, files):
         path.write_bytes(data)
 
 
+# 以上次上游版本为基线合并新资源并保护本地改动；检查模式到验证为止，不替换现有文件。
 def update(root=ROOT, *, revision=None, check=False, fetch=download, before_commit=None):
     destination = root / "src-tauri/school-adapters"
     lookup = root / "src-tauri/src/school_adapter_resources.rs"
@@ -310,6 +323,7 @@ def update(root=ROOT, *, revision=None, check=False, fetch=download, before_comm
     return {"status": "checked" if check else "applied", "revision": revision, "protectedPaths": sorted(protected), "upstreamRootNodes": upstream_count}
 
 
+# 在更新期间独占锁文件，防止并行更新，并在离开上下文时释放锁。
 @contextlib.contextmanager
 def locked(path):
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -325,6 +339,7 @@ def locked(path):
         path.unlink()
 
 
+# 根据自动、手动或检查模式运行更新，按需复用检查缓存并在自动模式下报告预期故障。
 def run(args, *, root=ROOT, fetch=download, now=time.time):
     cache = root / ".cache/school-adapter-update/check.json"
     if args.automatic and os.environ.get("CAMPUS_ADAPTER_UPDATE") == "0":
@@ -355,6 +370,7 @@ def run(args, *, root=ROOT, fetch=download, now=time.time):
         return result
 
 
+# 处理命令行选项并输出更新状态；手动更新失败时返回非零退出码。
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--automatic", action="store_true")

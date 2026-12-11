@@ -29,18 +29,22 @@ const state = shallowRef<ReadState>()
 export const xxtReadState = readonly(state)
 let active: string | undefined
 let cancel: (() => Promise<boolean>) | undefined
+// 判断原生错误是否表示用户取消，以区别普通读取失败。
 export const isXxtReadCancelled = (error: unknown) => String(error).includes('XXT_READ_CANCELLED')
+// 登记本次读取、取消方法和初始进度；已有任务时拒绝并行读取。
 export function beginXxtRead(operationId: string, requestCancel: () => Promise<boolean>) {
   if (active) throw new Error(t('xxt.errors.already-reading'))
   active = operationId
   cancel = requestCancel
   state.value = { progress: { operationId, sequence: -1, stage: 'starting', coursesRead: 0, coursesTotal: null, assignmentsRead: 0, examsRead: 0, noticesRead: 0, noticePagesRead: 0, cancellable: true }, startedAt: Date.now(), cancelling: false, error: false, cancelled: false, cancelError: false }
 }
+// 仅接收当前未结算读取中序号更新的进度消息。
 export function receiveXxtReadProgress(progress: XxtReadProgress) {
   const current = state.value
   if (!current || current.settledAt !== undefined || active !== progress.operationId || current.progress.operationId !== progress.operationId || progress.sequence <= current.progress.sequence) return
   state.value = { ...current, progress }
 }
+// 将原生读取失败细分为本地化提示，不直接展示可能含隐私的错误原文。
 function readFailureMessage(cause: unknown): string {
   const text = String(cause)
   if (/XXT_LOGIN_VERIFY|本人验证|验证码/.test(text)) return t('xxt.errors.verification-required')
@@ -56,6 +60,7 @@ function readFailureMessage(cause: unknown): string {
   if (/XXT_LOGIN_UNKNOWN|格式|解析|缺少|编码不受支持|稳定ID重复|安全上限|无法识别|无效|不一致/.test(text)) return t('xxt.errors.format')
   return t('xxt.errors.unknown')
 }
+// 结束指定读取并解除互斥；成功时关闭弹窗，失败或取消时保留结果。
 export function finishXxtRead(operationId: string, failure?: { cause: unknown }) {
   if (active !== operationId) return
   active = undefined
@@ -64,6 +69,7 @@ export function finishXxtRead(operationId: string, failure?: { cause: unknown })
   if (!failure) state.value = undefined
   else state.value = { ...state.value, settledAt: Date.now(), cancelling: false, error: !isXxtReadCancelled(failure.cause), errorMessage: isXxtReadCancelled(failure.cause) ? undefined : readFailureMessage(failure.cause), cancelled: isXxtReadCancelled(failure.cause) }
 }
+// 只为当前可取消的读取发请求，并等待原生命令结算才确认取消。
 export async function cancelXxtRead() {
   const current = state.value
   if (!current || !active || !cancel || current.cancelling || !current.progress.cancellable || current.settledAt !== undefined) return
@@ -77,5 +83,7 @@ export async function cancelXxtRead() {
     if (state.value?.progress.operationId === operationId && active === operationId) state.value = { ...state.value, cancelling: false, cancelError: true }
   }
 }
+// 仅当读取已结算时关闭结果弹窗。
 export function closeXxtRead() { if (state.value?.settledAt !== undefined) state.value = undefined }
+// 隐藏当前弹窗，但不结束仍在原生端运行的读取。
 export function hideXxtRead() { state.value = undefined }

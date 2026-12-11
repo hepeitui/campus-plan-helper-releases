@@ -19,9 +19,14 @@ const answer=ref('')
 const selection=ref(0)
 let unlisten:UnlistenFn|undefined
 let disposed=false
+// 挂载时订阅原生交互请求，若订阅完成时已卸载则立即释放。
+// 处理收到的交互请求，显示表单并填入该请求的默认文本或选项。
 onMounted(async()=>{try{const off=await listen<Interaction>('school-adapter-interaction',event=>{interaction.value=event.payload;answer.value=event.payload.defaultText??'';selection.value=event.payload.defaultSelectedIndex??0});if(disposed)off();else unlisten=off}catch(cause){error.value=String(cause)}})
+// 卸载时标记控制浮窗已关闭，并移除原生事件监听。
 onBeforeUnmount(()=>{disposed=true;unlisten?.()})
+// 关闭当前提示并用原请求标识返回用户答复或取消结果。
 async function resolve(value:string|number|boolean|null){const request=interaction.value;if(!request)return;interaction.value=undefined;try{await resolveSchoolAdapterInteraction(request.requestId,value)}catch(cause){error.value=String(cause)}}
+// 读取当前页的课表候选并发给主窗口，同时更新浮窗状态。
 async function capture() {
   if (busy.value) return
   busy.value = true; error.value = ''; notice.value = 'reading'
@@ -29,6 +34,7 @@ async function capture() {
   catch (cause) { error.value = String(cause); notice.value = 'failed' }
   finally { busy.value = false }
 }
+// 结束原生教务导入会话，并确保当前浮窗也被关闭。
 async function close() {
   try { await closeSchoolImport() } finally { await getCurrentWindow().close() }
 }

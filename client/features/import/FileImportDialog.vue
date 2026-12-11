@@ -23,6 +23,7 @@ import { useI18n } from '../../i18n'
 const { t, te } = useI18n()
 const sharedCalendar=ref<CalendarShare>()
 const ignoredLearning=ref(false)
+// 清除公开课表时，同步清掉旧学习数据已忽略的提示。
 watch(sharedCalendar,value=>{if(!value)ignoredLearning.value=false},{flush:'sync'})
 const emit=defineEmits<{close:[]}>()
 const {workspace,adopt}=useWorkspace()
@@ -32,24 +33,35 @@ const mapping=ref<ColumnMapping>({}),semesterId=ref(''),sourceKey=ref(''),error=
 const newAnchorId=ref(v4())
 const selectedSchool=ref<AdapterSchool|null>(null)
 const selectedAdapterId=ref('')
+// 按所选标识取得当前学校对应的适配器。
 const selectedAdapter=computed(()=>selectedSchool.value?.adapters.find(a=>a.id===selectedAdapterId.value))
+// 根据当前语言生成适配器类别的显示名称。
 const adapterCategoryLabels = computed<Record<string,string>>(()=>({GENERAL_TOOL:t('import.adapter-category.general'),BACHELOR_AND_ASSOCIATE:t('import.adapter-category.undergraduate'),POSTGRADUATE:t('import.adapter-category.postgraduate')}))
 const schoolQuery=ref('')
+// 从已打包的适配器目录中搜索学校。
 const filteredSchools=computed(()=>findAdapterSchools(schoolQuery.value))
+// 按名称搜索通用教务入口，最多显示 40 所学校。
 const fallbackSchools=computed(()=>SCHOOL_PROFILES.filter(s=>schoolQuery.value.trim()&&s.label.includes(schoolQuery.value.trim())).slice(0,40))
 const fallbackSchoolId=ref('')
 const customSchoolUrl=ref('')
 const selectedProtocol=ref<'auto'|'urp'|'zhengfang'|'qiangzhi'|'kingosoft'>('auto')
 const sourceKind=ref<'adapter'|'generic'|'file'>('adapter')
+// 切换学校时默认选中其第一个适配器。
 watch(selectedSchool,school=>{selectedAdapterId.value=school?.adapters[0]?.id??''},{flush:'sync'})
+// 切换适配器时，将入口地址改为该适配器的默认值。
 watch(selectedAdapter,adapter=>{customSchoolUrl.value=adapter?.entryUrl??''},{flush:'sync'})
+// 选择通用教务学校时，填入目录中的入口地址。
 watch(fallbackSchoolId,id=>{customSchoolUrl.value=SCHOOL_PROFILES.find(s=>s.key===id)?.entryUrl??''})
 const week1Monday=ref(''),weekCount=ref(20)
 const sections=ref<Semester['sections']>([])
+// 检查所选学期是否已经保存作息。
 const hasSavedTimes=computed(()=>!!semesters.value.find(s=>s.id===semesterId.value)?.sections.length)
+// 读取导入来源自带的节次时间，供校对时参考。
 const sourceTimes=computed(()=>table.value?.sectionTimes??[])
+// 将节次错误去重后合并展示，其他错误仍按行保留。
 const visibleErrors=computed(()=>{const errors=result.value?.errors??[];const times=errors.filter(e=>e.field==='sections');return [...errors.filter(e=>e.field!=='sections'),...(times.length?[{...times[0]!,context:undefined,message:[...new Set(times.map(e=>e.message))].join('；')}]:[])]})
 const advancedOpen=ref(false)
+// 为每张捕获表生成选项摘要，包括课程数、示例和识别状态。
 const tableChoices=computed(()=>capture.value?.tables.map((_,i)=>{const parsed=readSchoolTable(capture.value!,i);const titles=[...new Set(parsed.recognizedGrid?parsed.rows.map((row,index)=>parsed.rowMetadata?.[index]?.label||String(row[0]??'')).filter(Boolean):[])];return {count:parsed.recognizedGrid?parsed.rows.length:0,example:titles.slice(0,2).join('、'),errors:parsed.errors.length||!parsed.recognizedGrid}})??[])
 const associations=ref<Record<number,string>>({})
 const capture = ref<SchoolCapture>()
@@ -57,23 +69,35 @@ const tableIndex = ref(-1)
 const nativePreview = ref<ImportPreview>()
 const importMode = ref<'choose'|'file'|'school'>('choose')
 const schoolState = ref<'idle'|'opened'|'login_required'|'extracting'|'preview'>('idle')
+// 将课程的新增、更新和未变化状态转换成显示文字。
 const actionLabels = computed(()=>({add:t('import.action.add'),update:t('import.action.update'),unchanged:t('import.action.unchanged')}))
+// 根据已加载的来源和预览结果确定当前导入步骤。
 const stage = computed(()=>previewId.value ? 4 : result.value ? 3 : table.value || sharedCalendar.value || capture.value?.importedSchedule!==undefined || importMode.value==='school' ? 2 : 1)
+// 提供当前语言下的四个导入步骤名称。
 const stageNames = computed(()=>[t('import.stage-source'),t('import.stage-adjust'),t('import.preview-title'),t('import.stage-confirm')])
 const sourceOptions = ['adapter','generic','file'] as const
 const protocolOptions = ['auto','urp','zhengfang','qiangzhi','kingosoft'] as const
+// 将多条节次时间拼成便于校对的显示文本。
 function timesText(times:Semester['sections']) { return times.map(s=>t('import.section-time',{section:s.section,start:s.start,end:s.end})).join('；') }
+// 将课表中的星期编号转换成当前语言的星期名称。
 function weekdayText(value:unknown) { return t('import.weekday-name',{day:t(`import.weekday-names.${Number(value)-1}`)}) }
+// 清除预览和确认，并让仍在等待的异步结果过期。
 function invalidate(){previewGeneration++;previewId.value='';nativePreview.value=undefined;result.value=undefined;confirmed.value=false}
 const confirmed=ref(false)
 let previewGeneration=0
+// 设置来源键并选中与它关联的学期；没有匹配时等待新建或手选。
 function selectAutomaticSource(label:string){const existing=semesters.value.find(s=>s.importSourceKey===label);semesterId.value=existing?.id??'';sourceKey.value=label}
+// 校验所选入口为不含凭据的 HTTPS 地址，再打开独立教务窗口等待登录。
 async function openSchool(){if(busy.value)return;invalidate();busy.value=true;error.value='';try{if(sourceKind.value==='adapter'&&!selectedAdapter.value)throw new Error(t('import.errors.adapter-required'));const url=customSchoolUrl.value.trim();let parsed:URL;try{parsed=new URL(url)}catch{throw new Error(t('import.errors.https-required'))}if(parsed.protocol!=='https:'||parsed.username||parsed.password)throw new Error(t('import.errors.https-required'));const schoolId=sourceKind.value==='adapter'?selectedSchool.value!.id:fallbackSchoolId.value||'generic';selectAutomaticSource(adapterSourceKey(schoolId,sourceKind.value==='adapter'?selectedAdapter.value!.id:`generic-${selectedProtocol.value}`));await openSchoolImport(schoolId,url,selectedProtocol.value,sourceKind.value==='adapter'?selectedAdapter.value!.id:undefined);importMode.value='school';schoolState.value='login_required'}catch(cause){error.value=describeError(cause)}finally{busy.value=false}}
+// 清除旧预览并请求教务窗口导航至课表页。
 async function navigateSchool(){invalidate();busy.value=true;error.value='';try{await navigateSchoolImport()}catch(cause){error.value=describeError(cause)}finally{busy.value=false}}
+// 读取当前教务课表，仅在本次读取仍有效时展示结果或错误。
 async function readSchool(){invalidate();const generation=previewGeneration;busy.value=true;error.value='';schoolState.value='extracting';try{const payload=await readSchoolCapture();if(generation!==previewGeneration)return;capture.value=payload;tableIndex.value=-1;selectSchoolTable();schoolState.value='preview'}catch(cause){if(generation===previewGeneration){schoolState.value='login_required';error.value=describeError(cause)}}finally{busy.value=false}}
 let unlisten: UnlistenFn | undefined
 let disposed=false
+// 对话框挂载后订阅教务浮窗的捕获事件，若已卸载则立即释放新监听。
 onMounted(async() => {
+  // 接收当前学校导入模式和适配器对应的捕获候选，刷新待预览表格。
   try { const off = await listen<SchoolCapture>('school-capture-ready', event => {
     if(importMode.value!=='school'||(event.payload.adapterId && event.payload.adapterId!==selectedAdapterId.value))return
     invalidate()
@@ -81,33 +105,48 @@ onMounted(async() => {
     tableIndex.value = -1
     selectSchoolTable()
     schoolState.value = 'preview'
-  });if(disposed)off();else unlisten=off } catch { /* Static catalog remains usable without native IPC. */ }
+  });if(disposed)off();else unlisten=off } catch { /* 原生 IPC 不可用时，静态目录仍可使用。 */ }
 })
+// 卸载时释放跨窗口监听，并使尚未完成的导入操作失效。
 onBeforeUnmount(() => { disposed=true;invalidate();sharedCalendar.value=undefined;void unlisten?.() })
+// 按所选表格重建列映射输入；适配器已有结构化候选时交给后续预览处理。
 function selectSchoolTable(){invalidate();if(capture.value){mapping.value={};if(capture.value.importedSchedule!==undefined){table.value=undefined;error.value='';return}table.value=readSchoolTable(capture.value,tableIndex.value);error.value=table.value.errors.map(item=>item.message).join('；')}}
+// 读取适配器候选提供的学期起始日期，供用户核对。
 const sourceStartDate=computed(()=>{const payload=capture.value?.importedSchedule;if(!payload||typeof payload!=='object'||!('config' in payload))return '';const config=payload.config;if(!config||typeof config!=='object'||!('semesterStartDate' in config))return '';return typeof config.semesterStartDate==='string'?config.semesterStartDate:''})
-async function closeDialog(){invalidate();sharedCalendar.value=undefined;if(schoolState.value!=='idle'){try{await closeSchoolImport()}catch{/* window may already be closed */}}emit('close')}
+// 关闭对话框前清掉临时导入数据，并关闭已打开的教务窗口。
+async function closeDialog(){invalidate();sharedCalendar.value=undefined;if(schoolState.value!=='idle'){try{await closeSchoolImport()}catch{/* 窗口可能已经关闭。 */}}emit('close')}
+// 从当前工作区提取可供导入选择的学期。
 const semesters=computed(()=>workspace.value?projectWorkspace(workspace.value).semesters:[])
+// 切换学期时载入其日期和作息；未选学期则重置为新学期。
 watch(semesterId,id=>{
   const anchor=semesters.value.find(s=>s.id===id)
   if(anchor){week1Monday.value=anchor.week1Monday;weekCount.value=anchor.weekCount;sections.value=anchor.sections.map(s=>({...s}))}
   else {newAnchorId.value=v4();week1Monday.value='';weekCount.value=20;sections.value=[]}
   invalidate()
 })
+// 未手选学期时，只在来源键唯一匹配的情况下自动选择。
 watch(sourceKey,key=>{
   if(semesterId.value)return
   const known=semesters.value.filter(s=>s.importSourceKey===key.trim())
   if(known.length===1)semesterId.value=known[0]!.id
 })
+// 进入文件模式时使用本地文件导入的默认来源名称。
 watch(importMode,mode=>{if(mode==='file')selectAutomaticSource(t('import.file-source-name'))})
 const useManualTimes=ref(false)
+// 改变是否采用手工时间后，要求重新生成预览并确认。
 watch(useManualTimes,invalidate,{flush:'sync'})
+// 收到新的捕获结果时，必须重新确认是否采用手工时间。
 watch(capture,()=>{useManualTimes.value=false},{flush:'sync'})
+// 修改学期、列映射、课程关联或来源键时立即使旧预览失效。
 watch([week1Monday,weekCount,sections,mapping,associations,sourceKey],invalidate,{deep:true,flush:'sync'})
+// 监听工作区标识和修订号；任一变化都清除来源内容与预览。
 watch([()=>workspace.value?.workspaceId,()=>workspace.value?.workspaceRevision],()=>{invalidate();capture.value=undefined;table.value=undefined;sharedCalendar.value=undefined},{flush:'sync'})
+// 改变导入渠道、学校、协议或地址时，丢弃旧候选并切回相应入口。
 watch([sourceKind,selectedSchool,selectedAdapterId,selectedProtocol,customSchoolUrl,fallbackSchoolId],()=>{invalidate();capture.value=undefined;table.value=undefined;sharedCalendar.value=undefined;importMode.value=sourceKind.value==='file'?'file':'choose';if(sourceKind.value==='file')selectAutomaticSource(t('import.file-source-name'))},{flush:'sync'})
 const fields = ['title','weekday','startSection','endSection','weeks','teacher','location','externalId'] as const
+// 将所选文件按公开课表 JSON 或普通表格读取，只保留当前来源的结果。
 async function readFile(event:Event){invalidate();capture.value=undefined;sharedCalendar.value=undefined;table.value=undefined;const file=(event.target as HTMLInputElement).files?.[0];if(!file)return;const generation=previewGeneration;busy.value=true;error.value='';try{if(file.name.toLowerCase().endsWith('.json')){if(file.size>MAX_SHARE_BYTES)throw new Error(t('import.errors.share-too-large'));let ignored=false;const parsed=parseCalendarShare(await file.text(),()=>{ignored=true});if(generation===previewGeneration){sharedCalendar.value=parsed;ignoredLearning.value=ignored}}else{const loaded=await readImportFile(file);if(generation===previewGeneration){table.value=loaded;mapping.value={}}}}catch(cause){if(generation===previewGeneration)error.value=String(cause)}finally{busy.value=false}}
+// 校对来源和作息并生成本地预览；草稿有效时再向原生端申请确认用的预览标识。
 async function preview(){
   invalidate()
   if((!table.value&&!sharedCalendar.value&&capture.value?.importedSchedule===undefined)||!workspace.value)return
@@ -140,6 +179,7 @@ async function preview(){
     if(built.draft){const native=await previewImport(built.draft);if(generation!==previewGeneration)return;nativePreview.value=native;previewId.value=native.previewId}
   }catch(cause){if(generation===previewGeneration)error.value=describeError(cause)}finally{busy.value=false}
 }
+// 仅保存已明确确认的预览，且只在工作区未切换时采纳结果并关闭对话框。
 async function apply(){if(!previewId.value||busy.value||!confirmed.value)return;const workspaceId=workspace.value?.workspaceId,workspaceRevision=workspace.value?.workspaceRevision;const generation=previewGeneration;busy.value=true;error.value='';try{const updated=await applyImport(previewId.value);if(generation!==previewGeneration||workspace.value?.workspaceId!==workspaceId||workspace.value?.workspaceRevision!==workspaceRevision)return;adopt(updated);await closeDialog()}catch(cause){if(generation===previewGeneration)error.value=describeError(cause)}finally{busy.value=false}}
 </script>
 <template>

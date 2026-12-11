@@ -9,16 +9,21 @@ import { useI18n } from '../../i18n'
 const { t } = useI18n()
 const state = xxtReadState
 const { workspace } = useWorkspace()
+// 切换工作区时立即隐藏旧读取的弹窗。
 watch(() => workspace.value?.workspaceId, hideXxtRead, { flush: 'sync' })
 const now = ref(Date.now())
 let timer: ReturnType<typeof setInterval> | undefined
+// 读取开始或弹窗隐藏时重置计时器，只在存在读取状态时每秒更新时间。
 watch(() => state.value?.startedAt, value => {
   if (timer) clearInterval(timer)
   now.value = Date.now()
   if (value !== undefined) timer = setInterval(() => { now.value = Date.now() }, 1000)
 }, { immediate: true })
+// 组件卸载前停掉计时器，不再更新耗时。
 onBeforeUnmount(() => { if (timer) clearInterval(timer) })
+// 按整秒显示读取耗时，结算后以完成时间为止。
 const elapsed = computed(() => Math.max(0, Math.floor(((state.value?.settledAt ?? now.value) - (state.value?.startedAt ?? now.value)) / 1000)))
+// Escape 在结算后关闭弹窗，在读取期间尝试请求取消。
 function escape() {
   if (state.value?.settledAt !== undefined) closeXxtRead()
   else void cancelXxtRead()

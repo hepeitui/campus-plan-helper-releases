@@ -22,7 +22,8 @@ export type TaskCalendarEvent = EventInput & {
   }
 }
 
-/** Project already-resolved workspace tasks; undated tasks remain in taskTimeline's unscheduled list. */
+// 将任务边界转为日历事件；只有提供可见范围时才展开重复任务。
+/** 对工作区中已解析的任务做日历投影；无日期的任务仍留在 taskTimeline 的未安排列表中。 */
 export function taskCalendarEvents(tasks: Task[], options: { range?: { start: string; end: string }; boundariesOnly?: boolean } = {}): TaskCalendarEvent[] {
   const events: TaskCalendarEvent[] = []
   const occurrences = options.range ? expandTaskOccurrences(tasks, options.range, options.boundariesOnly) : tasks.filter(task => !task.recurrence).map(task => ({ ...task, entityId: task.id, occurrenceKey: undefined }))

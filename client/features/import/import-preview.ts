@@ -9,18 +9,22 @@ import type { ColumnMapping, FileImportPreview, ImportField, ImportOptions, Impo
 import { t } from '../../i18n'
 
 const required: ImportField[] = ['title', 'weekday', 'startSection', 'endSection', 'weeks']
+// 只返回各版本内容一致且未删除的实体数据，避免把冲突当成有效记录。
 function active(entity: Entity): Record<string, unknown> | null {
   const first = entity.versions[0]
   if (!first || first.deleted || !first.payload) return null
   if (entity.versions.some(version => version.deleted !== first.deleted || canonical(version.payload) !== canonical(first.payload))) return null
   return first.payload
 }
+// 将规范化的数据散列为十六进制 SHA-256，用于来源标识和草稿指纹。
 async function hash(value: unknown): Promise<string> {
   return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(canonical(value))))).map(byte => byte.toString(16).padStart(2, '0')).join('')
 }
+// 校验表格和学期、解析真实作息并匹配课程，仅在无错误和歧义时生成导入命令。
 export async function buildImportPreview(input: ImportTable, mapping: ColumnMapping, semester: Semester, workspace: Workspace, options: ImportOptions): Promise<FileImportPreview> {
   const result: FileImportPreview = { rows: [], errors: [...input.errors], candidates: [], draft: null, settings: null }
   mapping = { ...automaticMapping(input), ...mapping }
+  // 记录校验失败，并为数据行附上课程名称等定位信息。
   const fail = (row: number, field: string, message: string) => result.errors.push({ row, field, message, ...(row >= 2 ? { context: input.rowMetadata?.[row - 2]?.label ?? input.rows[row - 2]?.[mapping.title ?? -1] } : {}) })
   const known = workspace.entities.filter(entity => entity.kind === 'semester').map(entity => ({ entity, payload: active(entity) }))
   const associated = known.filter(item => item.payload?.importSourceKey === options.sourceKey.trim())
@@ -89,6 +93,7 @@ export async function buildImportPreview(input: ImportTable, mapping: ColumnMapp
   for (let index = 0; index < input.rows.length; index++) {
     const cells = input.rows[index]!, row = index + 2
     if (cells.every(cell => !cell.trim())) continue
+    // 按映射读取当前行的字段，去掉首尾空白，缺列时返回空串。
     const get = (field: ImportField) => mapping[field] === undefined ? '' : (cells[mapping[field]!] ?? '').trim()
     const before = result.errors.length
     const day = weekday(get('weekday')), start = /^\d+$/.test(get('startSection')) ? Number(get('startSection')) : NaN, end = /^\d+$/.test(get('endSection')) ? Number(get('endSection')) : NaN

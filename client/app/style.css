@@ -7,7 +7,7 @@
 @import '@fontsource/geist/500.css';
 @import '@fontsource/geist/600.css';
 @import './tokens.css';
-/* Typography and document defaults */
+/* 排版与文档默认样式 */
 :root {
   font-family: var(--font-family-body);
   color: var(--color-text-primary);
@@ -25,7 +25,7 @@ button,input,select,textarea {
   font: inherit;
   color: inherit
 }
-/* Shared controls. Legacy button names use the same variants during migration. */
+/* 通用控件。迁移期间，旧的按钮类名沿用相同的样式变体。 */
 button,.btn {
   display: inline-flex;
   align-items: center;
@@ -190,7 +190,7 @@ label,.field-label {
   border-color: var(--color-warning-border);
   background: var(--color-warning-background);
 }
-/* Shared surfaces: quiet panels, with elevation reserved for dialogs. */
+/* 通用容器：普通面板保持平整，只给弹窗加阴影以突出层次。 */
 .card {
   padding: var(--space-2xl);
   border-radius: var(--radius-md);
@@ -236,7 +236,7 @@ small {
 [role=alert] {
   color: var(--color-text-primary);
 }
-/* Application shell and navigation */
+/* 应用外框与导航 */
 .app-shell {
   display: grid;
   grid-template-columns: var(--width-rail) minmax(0,1fr);
@@ -351,7 +351,7 @@ small {
 .title-row .primary {
   white-space: nowrap
 }
-/* Calendar controls and timetable */
+/* 日历控件与课表 */
 .calendar-tools,.calendar-actions,.date-nav,.task-tools {
   display: flex;
   gap: var(--space-sm);
@@ -432,7 +432,7 @@ small {
 .fc-event-main strong {
   font-size: var(--font-size-small)
 }
-/* Calendar summaries and shared notices */
+/* 日历摘要与通用提示 */
 .calendar-bottom {
   display: grid;
   grid-template-columns: 1.4fr 1fr;
@@ -493,7 +493,7 @@ small {
   margin-left: var(--space-sm);
   font-variant-numeric: tabular-nums
 }
-/* Task list */
+/* 任务列表 */
 .task-tools {
   margin-bottom: var(--space-section)
 }
@@ -543,7 +543,7 @@ small {
 .task-row select {
   font-size: var(--font-size-small)
 }
-/* Settings and record details */
+/* 设置与记录详情 */
 .settings-layout {
   max-width: var(--width-settings)
 }
@@ -591,7 +591,7 @@ dd {
   margin: 0;
   overflow-wrap: anywhere
 }
-/* Dialogs and editor layout */
+/* 弹窗与编辑器布局 */
 .dialog-backdrop {
   position: fixed;
   inset: 0;
@@ -664,8 +664,8 @@ dd {
   white-space: nowrap;
   border: 0
 }
-/* Desktop canvas: 80px rail + 64px gutters + remaining content;
-below 1100px gutters become 20px. */
+/* 桌面布局：80px 侧栏、64px 两侧留白，其余空间留给内容；
+视口宽度低于 1100px 时，两侧留白缩小到 20px。 */
 @media(max-width:1100px) {
   .canvas {
     padding-inline: var(--space-xl)
@@ -933,8 +933,8 @@ below 1100px gutters become 20px. */
     min-height: var(--height-lg)
   }
 }
-/* Keep browser scrollbar arrows out of the timetable;
-the content remains scrollable. */
+/* 隐藏课表中浏览器默认的滚动条箭头；
+内容仍可滚动。 */
 .calendar-sheet ::-webkit-scrollbar-button {
   display: none;
   width: 0;
@@ -944,7 +944,7 @@ the content remains scrollable. */
   width: var(--space-sm);
   height: var(--space-sm)
 }
-/* Settings disclosures */
+/* 设置页折叠区 */
 .settings-fold {
   border-bottom: var(--border-width) solid var(--color-border);
   padding-block: var(--space-sm)
@@ -974,7 +974,7 @@ the content remains scrollable. */
     grid-template-columns: 1fr
   }
 }
-/* Specificity keeps the bundled Driver defaults below the app's tour skin. */
+/* 利用选择器优先级，让应用的引导主题覆盖 Driver 自带的默认样式。 */
 .driver-popover.campus-onboarding {
   box-sizing: border-box;
   width: min(var(--width-tour), calc(100vw - var(--space-3xl)));

@@ -10,10 +10,12 @@ import type { Entity, Workspace } from './contracts'
 
 const semester: Semester = { id: 'semester', name: '测试学期', timezone: 'Asia/Shanghai', week1Monday: '2026-09-07', weekCount: 16, sections: [{ section: 1, start: '08:00', end: '08:50' }, { section: 2, start: '09:00', end: '09:50' }] }
 const course: CoursePattern = { id: 'course', sourceId: 'file-local', semesterId: semester.id, source: 'file', externalId: null, title: '测试课程', teacher: null, location: null, weekday: 2, startSection: 1, endSection: 2, weeks: [1, 3, 5] }
+// 构造只有一个版本的测试实体，空载荷代表已删除。
 function entity(id: string, kind: Entity['kind'], payload: object | null): Entity {
   return { id, kind, revision: 1, versions: [{ versionId: 'A:1', clock: { A: 1 }, deleted: payload === null, payload: payload === null ? null : { ...payload } }] }
 }
-function workspace(entities: Entity[]): Workspace { return { workspaceId: 'workspace', workspaceRevision: 1, deviceId: 'A', settings: { cloudEnabled: false, xxtEnabled: false }, entities } }
+// 把传入的实体放进固定标识和设置的测试工作区。
+function workspace(entities: Entity[]): Workspace { return { workspaceId: 'workspace', workspaceRevision: 1, deviceId: 'A', entities, settings: { xxtEnabled: false } } }
 
 describe('Shanghai academic calendar', () => {
   it('expands the approved fixture and preserves cancellation and movement', () => {
@@ -148,6 +150,7 @@ describe('shared workspace projections', () => {
   })
   it('retains unresolved binding diagnostics and never chooses a conflicting task head to hide', () => {
     const binding = { platform: 'xxt', issuerOrigin: 'https://i.chaoxing.com', entityKind: 'task', businessKey: 'assignments:stable' }
+    // 构造没有时间、以 ID 派生来源绑定的作业实体。
     const task = (id: string) => entity(id, 'task', { title: '作业', status: 'todo', sourceId: `binding-${id}` })
     const conflictingBinding = entity('binding-conflict', 'source_binding', { ...binding, entityId: 'conflict' })
     conflictingBinding.versions.push({ versionId: 'B:1', clock: { B: 1 }, deleted: false, payload: { ...binding, entityId: 'conflict', businessKey: 'notices:stable' } })

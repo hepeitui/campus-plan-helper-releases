@@ -17,6 +17,7 @@ const { t } = useI18n()
 const props = defineProps<{ kind: EntityKind; row?: Row; resolution?: boolean; taskRange?: TaskRange; scheduleRange?: {start?:string|null;end?:string|null;selectedDate?:string|null}; occurrenceKey?: string }>()
 const emit = defineEmits<{ close: [] }>()
 const { rows, save, resolve, busy, error } = useWorkspace()
+// 将实体类型转换为编辑器标题使用的本地化名称。
 const kindLabel = () => t(`entity.kind.${props.kind.replace('_', '-')}`)
 const weekdays = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday']
 interface EditorForm {
@@ -55,8 +56,11 @@ const initialWeeks = weeks.value
 const initialSections = sections.value
 const initialReminder = reminder.value
 const localError = ref('')
+// 将保存的时间显示为上海时区的表单日期时间值，空值留空。
 function local(value:unknown) { return value ? DateTime.fromISO(String(value), { zone: 'Asia/Shanghai' }).toFormat("yyyy-MM-dd'T'HH:mm") : '' }
+// 将用户输入按上海时区写回表单；时间不变时保留原值。
 function timestamp(key:string,event:Event) { const value = (event.target as HTMLInputElement).value; if (value === local(form[key])) return; const next = value ? DateTime.fromISO(value, { zone:'Asia/Shanghai' }).toISO() : null; if (next && form[key] && Date.parse(next) === Date.parse(String(form[key]))) return; form[key] = next }
+// 校验并整理当前实体的字段，执行保存或冲突解决，成功后关闭编辑器。
 async function submit() {
  localError.value=''
  try {
@@ -93,6 +97,7 @@ async function submit() {
  if(await (props.resolution ? resolve : save)(command,props.row?.entity.revision ?? 0)) emit('close')
  } catch(cause) {localError.value=String(cause)}
 }
+// 确认后以当前修订号删除实体；重复任务删除的是整组而非单次实例。
 async function remove() {
  if (!confirm(t(form.recurrence ? 'tasks.confirm-delete-series' : 'entity.confirm-delete'))) return
  const item = props.kind === 'task' ? new TaskItem({ ...form, id } as Task)

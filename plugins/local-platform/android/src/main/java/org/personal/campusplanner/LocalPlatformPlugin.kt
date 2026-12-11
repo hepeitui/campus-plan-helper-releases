@@ -69,23 +69,27 @@ class AppUpdateArgs {
     lateinit var expectedAbi: String
 }
 
-/** Native-only identity API. No remote WebView or school bridge is registered here. */
+/** 身份 API 仅供原生代码调用。这里不注册远程 WebView 或教务桥接。 */
+// 使用宿主 Activity 访问本机存储和系统界面。
 @TauriPlugin
 class LocalPlatformPlugin(private val activity: Activity) : Plugin(activity) {
     private val storage by lazy { NativeStorage(activity) }
     private val appUpdates by lazy { AppUpdateInstaller(activity) }
 
+    // 将更新操作的策略错误转换为命令拒绝，其他异常使用归档错误码。
     private fun updateCommand(invoke: Invoke, operation: () -> Unit) {
         try { operation() }
         catch (error: AppUpdateFailure) { invoke.reject(error.code) }
         catch (_: Exception) { invoke.reject("APP_UPDATE_ARCHIVE_INVALID") }
     }
 
+    // 向主界面提供检查更新所需的本机安装信息。
     @Command
     fun appUpdateInstallationInfo(invoke: Invoke) = updateCommand(invoke) {
         invoke.resolve(appUpdates.installationInfo())
     }
 
+    // 校验指定 APK 与预期版本和架构是否匹配，不启动安装器。
     @Command
     fun validateAppUpdate(invoke: Invoke) = updateCommand(invoke) {
         val args = invoke.parseArgs(AppUpdateArgs::class.java)
@@ -93,23 +97,27 @@ class LocalPlatformPlugin(private val activity: Activity) : Plugin(activity) {
         invoke.resolve()
     }
 
+    // 提交指定 APK 给系统安装流程，并返回当前交接状态。
     @Command
     fun installAppUpdate(invoke: Invoke) = updateCommand(invoke) {
         val args = invoke.parseArgs(AppUpdateArgs::class.java)
         invoke.resolve(appUpdates.install(args.path, args.expectedVersionCode, args.expectedAbi))
     }
 
+    // 从主界面打开更新安装授权设置，不代用户授予权限。
     @Command
     fun openAppUpdateInstallSettings(invoke: Invoke) = updateCommand(invoke) {
         appUpdates.openSettings()
         invoke.resolve()
     }
 
+    // 在 Android 13 及以上发起学习通通知授权请求，不等待用户选择。
     @Command
     fun requestXxtNotifications(invoke: Invoke) {
         if (android.os.Build.VERSION.SDK_INT >= 33) activity.requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 7301)
         invoke.resolve()
     }
+    // 按指定用途打开本应用的通知、后台管理或精确闹钟设置。
     @Command
     fun openXxtSettings(invoke: Invoke) {
         try {
@@ -124,23 +132,28 @@ class LocalPlatformPlugin(private val activity: Activity) : Plugin(activity) {
 
     private val schoolImport by lazy { SchoolImportPlugin(activity) }
 
+    // 解析学校入口和适配参数，打开独立教务窗口。
     @Command
     fun openSchool(invoke: Invoke) {
         try { schoolImport.open(invoke, invoke.parseArgs(SchoolOpenArgs::class.java)) }
         catch (_: Exception) { invoke.reject("SCHOOL_FORMAT_UNSUPPORTED") }
     }
 
+    // 关闭当前教务会话并取消未完成的候选读取。
     @Command
     fun closeSchool(invoke: Invoke) { schoolImport.close(invoke) }
 
+    // 将现有教务窗口重新导航到学校入口。
     @Command
     fun navigateSchool(invoke: Invoke) { schoolImport.navigate(invoke) }
 
+    // 请求从当前教务页面读取待预览的课表候选。
     @Command
     fun captureSchool(invoke: Invoke) {
         schoolImport.capture(invoke)
     }
 
+    // 初始化原生后台接口后，将应用私有数据根目录返回给主应用。
     @Command
     fun getPrivateRoot(invoke: Invoke) {
         try {
@@ -152,13 +165,17 @@ class LocalPlatformPlugin(private val activity: Activity) : Plugin(activity) {
         }
     }
 
+    // 读取指定工作区的本机身份，必要时允许创建。
     @Command
     fun getWorkspaceIdentity(invoke: Invoke) {
         try { invoke.resolve(JSObject(storage.identity(invoke.parseArgs(WorkspaceIdentityArgs::class.java).workspaceId, true, true))) }
         catch (_: Exception) { invoke.reject("SECURE_IDENTITY_UNAVAILABLE") }
     }
+    // 复用本机存储管理器提供的私有根目录。
     private fun privateRoot(): File = storage.privateRoot()
+    // 确保目标目录已经存在，无法建立时终止文件操作。
     private fun requireDirectory(directory: File) { check(directory.isDirectory || directory.mkdirs()) }
+    // 将命令传入的字节值校验后写入加密存储，并清理临时字节数组。
     @Command
     fun vaultStore(invoke: Invoke) {
         try {
@@ -169,6 +186,7 @@ class LocalPlatformPlugin(private val activity: Activity) : Plugin(activity) {
             invoke.resolve()
         } catch (_: Exception) { invoke.reject("SECURE_STORAGE_UNAVAILABLE") }
     }
+    // 读取指定凭据并返回无符号字节，条目不存在时返回空值。
     @Command
     fun vaultLoad(invoke: Invoke) {
         try {
@@ -177,13 +195,16 @@ class LocalPlatformPlugin(private val activity: Activity) : Plugin(activity) {
             finally { bytes?.fill(0) }
         } catch (_: Exception) { invoke.reject("SECURE_STORAGE_UNAVAILABLE") }
     }
+    // 从加密存储中删除指定凭据。
     @Command
     fun vaultRemove(invoke: Invoke) {
         try { storage.remove(invoke.parseArgs(VaultArgs::class.java).key); invoke.resolve() }
         catch (_: Exception) { invoke.reject("SECURE_STORAGE_UNAVAILABLE") }
     }
 
+    // 建立并返回用于备份导入和导出的私有暂存目录。
     private fun staging(): File = File(privateRoot(), "backup-staging").also { requireDirectory(it) }.canonicalFile
+    // 检查待导出备份的名称、暂存位置、大小和摘要，再返回源文件。
     private fun verifiedStage(args: BackupSaveArgs): File {
         require(Regex("[0-9a-f-]{36}-[0-9]{8}T[0-9]{6}Z\\.cplbackup").matches(args.name))
         val file = File(args.path).canonicalFile
@@ -197,6 +218,7 @@ class LocalPlatformPlugin(private val activity: Activity) : Plugin(activity) {
         return file
     }
 
+    // 将课表分享数据转为 UTF-8 字节，并限制格式版本、字段和条目数量。
     private fun calendarBytes(invoke: Invoke): ByteArray {
         val payload = invoke.parseArgs(CalendarSaveArgs::class.java).payload
         val bytes = payload.toByteArray(Charsets.UTF_8)
@@ -209,6 +231,7 @@ class LocalPlatformPlugin(private val activity: Activity) : Plugin(activity) {
         return bytes
     }
 
+    // 校验待分享课表后打开系统文件选择器，让用户指定保存位置。
     @Command
     fun saveCalendar(invoke: Invoke) {
         try {
@@ -220,6 +243,7 @@ class LocalPlatformPlugin(private val activity: Activity) : Plugin(activity) {
         } catch (_: Exception) { invoke.reject("TIMETABLE_FILE_ERROR") }
     }
 
+    // 将课表写入用户选定的文档，回读核对长度和摘要后报告保存结果。
     @app.tauri.annotation.ActivityCallback
     fun saveCalendarResult(invoke: Invoke, resultCode: Int, data: android.content.Intent?) {
         if (resultCode == Activity.RESULT_CANCELED) { invoke.resolve(JSObject().put("saved", false)); return }
@@ -240,6 +264,7 @@ class LocalPlatformPlugin(private val activity: Activity) : Plugin(activity) {
         } catch (_: Exception) { invoke.reject("TIMETABLE_FILE_ERROR") }
     }
 
+    // 确认备份暂存文件可导出后，请用户通过系统界面指定目标文档。
     @Command
     fun saveBackup(invoke: Invoke) {
         try {
@@ -252,6 +277,7 @@ class LocalPlatformPlugin(private val activity: Activity) : Plugin(activity) {
         } catch (_: Exception) { invoke.reject("BACKUP_FILE_ERROR") }
     }
 
+    // 再次验证暂存备份并写入目标文档，回读核对后才报告保存成功。
     @app.tauri.annotation.ActivityCallback
     fun saveBackupResult(invoke: Invoke, resultCode: Int, data: android.content.Intent?) {
         if (resultCode == Activity.RESULT_CANCELED) { invoke.resolve(JSObject().put("saved", false)); return }
@@ -275,6 +301,7 @@ class LocalPlatformPlugin(private val activity: Activity) : Plugin(activity) {
         } catch (_: Exception) { invoke.reject("BACKUP_FILE_ERROR") }
     }
 
+    // 打开系统文档选择器，让用户选取要导入的备份。
     @Command
     fun openBackup(invoke: Invoke) {
         try {
@@ -284,6 +311,7 @@ class LocalPlatformPlugin(private val activity: Activity) : Plugin(activity) {
         } catch (_: Exception) { invoke.reject("BACKUP_FILE_ERROR") }
     }
 
+    // 将选中的备份限量复制到私有暂存目录，失败时删除残留文件。
     @app.tauri.annotation.ActivityCallback
     fun openBackupResult(invoke: Invoke, resultCode: Int, data: android.content.Intent?) {
         if (resultCode == Activity.RESULT_CANCELED) { invoke.resolve(JSObject().put("path", JSONObject.NULL)); return }

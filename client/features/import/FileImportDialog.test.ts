@@ -6,6 +6,7 @@ import { createApp, nextTick, ref, type App } from 'vue'
 import FileImportDialog from './FileImportDialog.vue'
 import { ADAPTER_SCHOOLS } from './adapter-catalog'
 import type * as AdapterCatalogModule from './adapter-catalog'
+// 在模块替换前准备已适配和未适配学校，以及可控制的导入操作。
 const mocks=vi.hoisted(()=>{
   const schools:AdapterCatalogModule.AdapterSchool[]=[
     {id:'supported-fixture',name:'合成已适配学校',initial:'H',adapters:[{id:'fixture-adapter',name:'合成适配项',category:'BACHELOR_AND_ASSOCIATE',script:'resources/fixture/school.js',entryUrl:'https://example.edu.cn',maintainer:'fixture',description:'合成数据'}]},
@@ -14,27 +15,45 @@ const mocks=vi.hoisted(()=>{
   return{schools,find:vi.fn(),listen:vi.fn(),build:vi.fn(),preview:vi.fn(),apply:vi.fn(),open:vi.fn(),adopt:vi.fn(),prepare:vi.fn()}
 })
 const workspace=ref({workspaceId:'one',workspaceRevision:1})
+// 让对话框读取测试工作区并记录对更新后状态的采纳。
 vi.mock('../../shared/state/workspace',()=>({useWorkspace:()=>({workspace,adopt:mocks.adopt}),describeError:String}))
+// 固定学期投影为空，使界面走新学期的导入流程。
 vi.mock('../../shared/domain/workspace',()=>({projectWorkspace:()=>({semesters:[]})}))
+// 替换真实对话框指令，让测试集中检查导入界面状态。
 vi.mock('../../shared/directives/dialog',()=>({vDialog:{}}))
+// 捕获原生事件订阅，供用例模拟事件或订阅失败。
 vi.mock('@tauri-apps/api/event',()=>({listen:mocks.listen}))
+// 用可单独控制的原生预览和保存替身隔离持久化。
 vi.mock('../../shared/native',()=>({previewImport:mocks.preview,applyImport:mocks.apply}))
+// 让教务窗口命令留在测试内，并单独记录打开请求。
 vi.mock('./school-native',()=>({openSchoolImport:mocks.open,navigateSchoolImport:vi.fn(),closeSchoolImport:vi.fn(),captureSchool:vi.fn()}))
+// 文件读取返回空解析样本，教务表格读取返回同结构的同步样本。
 vi.mock('./file-table',()=>({readImportFile:async()=>({headers:[],rows:[],errors:[]}),readSchoolTable:()=>({headers:[],rows:[],errors:[]})}))
+// 让用例直接指定表格预览的内容或完成时机。
 vi.mock('./import-preview',()=>({buildImportPreview:mocks.build}))
+// 记录适配器候选在归一时实际收到的设置和作息。
 vi.mock('./shiguang-import',()=>({prepareShiguangImport:mocks.prepare}))
+// 只替换目录学校和搜索结果，保留真实来源键的生成逻辑。
 vi.mock('./adapter-catalog',async importOriginal=>{
   const actual=await importOriginal<typeof AdapterCatalogModule>()
   return{...actual,ADAPTER_SCHOOLS:mocks.schools,findAdapterSchools:mocks.find}
 })
 let app:App|undefined
+// 等待预览等异步操作结束并刷新 Vue DOM。
 async function settle(){for(let i=0;i<12;i++)await Promise.resolve();await nextTick()}
+// 挂载真实导入对话框并返回渲染容器。
 async function mount(){const host=document.createElement('div');document.body.append(host);app=createApp(FileImportDialog);app.mount(host);await settle();return host}
+// 写入表单控件值，发出其对应的输入或变更事件。
 async function change(element:HTMLInputElement|HTMLSelectElement,value:string){element.value=value;element.dispatchEvent(new Event(element instanceof HTMLSelectElement?'change':'input',{bubbles:true}));await settle()}
+// 切到文件导入、选择合成 CSV 并填写首周周一。
 async function fileSource(host:HTMLElement){(host.querySelector('input[value=file]') as HTMLInputElement).click();await settle();const input=host.querySelector('input[type=file]')!;Object.defineProperty(input,'files',{value:[new File(['x'],'courses.csv')]});input.dispatchEvent(new Event('change',{bubbles:true}));await settle();await change(host.querySelector('input[type=date]')!,'2026-09-07')}
+// 点击表单的预览按钮并等待结果刷新。
 async function generate(host:HTMLElement){(host.querySelector('form footer button') as HTMLButtonElement).click();await settle()}
+// 获取对话框的主保存按钮，供断言其启用状态。
 function save(host:HTMLElement){return host.querySelector('button.primary') as HTMLButtonElement}
+// 在每个用例前恢复学校目录与导入操作的默认成功结果。
 beforeEach(()=>{mocks.find.mockReturnValue(mocks.schools);mocks.listen.mockResolvedValue(()=>{});mocks.preview.mockResolvedValue({previewId:'preview',added:0,updated:0,deleted:0});mocks.build.mockResolvedValue({rows:[],errors:[],candidates:[],draft:{commands:[]}});mocks.apply.mockResolvedValue({workspaceId:'one',workspaceRevision:2})})
+// 每例后卸载应用、清空页面，并重置模块替身。
 afterEach(()=>{app?.unmount();document.body.innerHTML='';vi.resetAllMocks()})
 it('renders the catalog without IPC and prevents opening an explicitly unsupported fixture',async()=>{mocks.listen.mockRejectedValue(new Error('no IPC'));const host=await mount();const schools=host.querySelectorAll<HTMLButtonElement>('.school-result');expect(schools.length).toBe(ADAPTER_SCHOOLS.length);schools[ADAPTER_SCHOOLS.findIndex(s=>!s.adapters.length)]!.click();await settle();expect((host.querySelector('.import-actions button') as HTMLButtonElement).disabled).toBe(true);expect(mocks.open).not.toHaveBeenCalled()})
 it('requires explicit review consent and invalidates it when settings change',async()=>{const host=await mount();await fileSource(host);await generate(host);expect(save(host).disabled).toBe(true);(host.querySelector('input[type=checkbox]:not(form input)') as HTMLInputElement).click();await settle();expect(save(host).disabled).toBe(false);await change(host.querySelector('input[type=date]')!,'2026-09-14');expect(host.querySelector('button.primary')).toBeNull();expect(mocks.apply).not.toHaveBeenCalled()})

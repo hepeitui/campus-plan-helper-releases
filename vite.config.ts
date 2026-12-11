@@ -5,7 +5,7 @@ import vue from '@vitejs/plugin-vue'
 
 export default defineConfig({
   plugins: [vue()],
-  // Interpret message ASTs without dynamic evaluation under the native shell's CSP.
+  // 直接解释消息的 AST，不做动态求值，以符合原生外壳的 CSP。
   define: { __INTLIFY_JIT_COMPILATION__: true },
   clearScreen: false,
   server: { port: 1420, strictPort: true, host: '127.0.0.1' },

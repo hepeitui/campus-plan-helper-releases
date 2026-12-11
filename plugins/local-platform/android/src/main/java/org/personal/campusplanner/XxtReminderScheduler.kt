@@ -12,6 +12,7 @@ import android.provider.Settings
 
 object XxtReminderScheduler {
     const val ACTION = "org.personal.campusplanner.XXT_REMINDER"
+    // 在支持通知频道的系统上建立学习通提醒和后台状态频道。
     @JvmStatic fun channels(context: Context) {
         if (Build.VERSION.SDK_INT >= 26) {
             val manager = context.getSystemService(NotificationManager::class.java)
@@ -19,6 +20,7 @@ object XxtReminderScheduler {
             manager.createNotificationChannel(NotificationChannel("xxt_sync_status", "学习通后台状态", NotificationManager.IMPORTANCE_LOW).apply { lockscreenVisibility = Notification.VISIBILITY_PRIVATE })
         }
     }
+    // 汇总通知、精确闹钟和后台运行限制的当前状态，供原生调度判断。
     @JvmStatic fun permissions(context: Context): String {
         channels(context)
         val manager = context.getSystemService(NotificationManager::class.java)
@@ -27,6 +29,7 @@ object XxtReminderScheduler {
         val restricted = Build.VERSION.SDK_INT >= 28 && context.getSystemService(ActivityManager::class.java).isBackgroundRestricted
         return org.json.JSONArray(listOf(if (granted) "granted" else "denied", if (exact) "granted" else "denied", if (restricted) "restricted" else "scheduled")).toString()
     }
+    // 替换指定工作区的闹钟；非正时间表示撤销，无精确权限则使用非精确闹钟。
     @JvmStatic fun schedule(context: Context, workspaceId: String, at: Long, exact: Boolean) {
         val alarm = context.getSystemService(AlarmManager::class.java)
         val intent = Intent(context, XxtReminderReceiver::class.java).setAction(ACTION).setData(Uri.Builder().scheme("campus-planner").authority("xxt-reminder").appendPath(workspaceId).build())
@@ -38,6 +41,7 @@ object XxtReminderScheduler {
         }
         alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending)
     }
+    // 发出锁屏上隐去内容的截止或开考提醒，并报告通知是否提交给系统。
     @JvmStatic fun notify(context: Context, jobId: String, title: String, body: String): Boolean {
         channels(context)
         if (org.json.JSONArray(permissions(context)).getString(0) != "granted") return false

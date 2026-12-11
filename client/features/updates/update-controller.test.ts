@@ -4,19 +4,30 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createUpdateController, type AndroidUpdateSnapshot, type UpdateDependencies } from './update-controller'
 import type { DownloadEvent } from '@tauri-apps/plugin-updater'
 
+// 构造指定阶段和安装权限的 Android 原生状态，附上固定的候选版本。
 function snapshot(status: AndroidUpdateSnapshot['status'] = 'available', canRequestInstalls = false): AndroidUpdateSnapshot {
   return { status, update: { id: 'opaque-id', version: '2.0.0', versionCode: 20, notes: '<b>plain notes</b>', size: 1000, abi: 'aarch64' }, downloaded: 0, total: 1000, error: null, canRequestInstalls }
 }
+// 每个用例后恢复真实计时器，避免轮询测试影响其他用例。
 afterEach(() => { vi.useRealTimers() })
+// 为指定平台创建独立控制器，并提供可检查调用和改写结果的依赖替身。
 function setup(platform: 'windows' | 'windows-portable' | 'android' | 'unsupported' = 'windows', native = true) {
+  // 关闭替身记录候选对象释放，安装替身默认异步完成且不主动报告进度。
   const candidate = { version: '2.0.0', body: '<script>not HTML</script>', close: vi.fn(async () => {}), downloadAndInstall: vi.fn(async (_event?: (event: DownloadEvent) => void) => {}) }
   const deps = {
+    // 运行环境、更新平台和当前版本查询分别返回用例设定的值与固定版本。
     native: vi.fn(() => native), platform: vi.fn(async () => platform), version: vi.fn(async () => '1.0.0'),
+    // Windows 查询返回候选版本，打开发布页的替身仅记录调用。
     check: vi.fn<UpdateDependencies['check']>(async () => candidate), openRelease: vi.fn(async () => {}),
+    // Android 检查返回有更新的快照，状态查询默认返回无候选版本的空闲快照。
     checkAndroid: vi.fn(async () => snapshot()), androidStatus: vi.fn<UpdateDependencies['androidStatus']>(async () => ({ ...snapshot('idle'), update: null })),
+    // 下载完成的默认快照表示安装包已就绪。
     downloadAndroid: vi.fn(async (_id: string) => snapshot('ready')),
+    // 安装替身表示已经打开系统安装器，不表示安装成功。
     installAndroid: vi.fn(async (_id: string) => snapshot('installer-opened')),
+    // 取消返回已取消快照，打开安装权限设置的替身仅记录调用。
     cancelAndroid: vi.fn(async (_id: string) => snapshot('cancelled')), openInstallSettings: vi.fn(async () => {}),
+    // 读取替身默认表示没有自动检查偏好，写入替身仅记录持久化请求。
     readPreference: vi.fn<UpdateDependencies['readPreference']>(() => null), writePreference: vi.fn((_value: string) => {}),
   }
   return { controller: createUpdateController(deps), deps, candidate }
@@ -43,7 +54,7 @@ describe('application updater', () => {
     expect(controller.state.version).toBe('2.0.0')
     await controller.install()
     expect(candidate.downloadAndInstall).toHaveBeenCalledOnce()
-    // Use a fresh controller: a Windows installer has already taken ownership above.
+    // 换用新的控制器：上面的更新流程已交由 Windows 安装器接管。
     const fresh = setup()
     fresh.deps.check.mockResolvedValueOnce(null)
     await fresh.controller.check()
@@ -55,6 +66,7 @@ describe('application updater', () => {
     const { controller, candidate } = setup()
     await controller.check()
     let rejectDownload!: (error: Error) => void
+    // 模拟插件报告下载完成后仍等待校验结果，由用例触发失败。
     candidate.downloadAndInstall.mockImplementationOnce(event => new Promise<void>((_resolve, reject) => {
       rejectDownload = reject
       event?.({ event: 'Started', data: {} })
@@ -135,6 +147,7 @@ describe('application updater', () => {
     const { controller, deps } = setup('android')
     await controller.check()
     let complete!: (value: AndroidUpdateSnapshot) => void
+    // 让下载停在等待状态，供用例先检查轮询进度并取消，再完成旧请求。
     deps.downloadAndroid.mockImplementationOnce(() => new Promise(resolve => { complete = resolve }))
     const action = controller.install()
     expect(controller.install()).toBe(action)
@@ -175,6 +188,7 @@ describe('application updater', () => {
   it('keeps Windows byte progress honest and blocks repeated actions after installer handoff', async () => {
     const { controller, deps, candidate } = setup()
     await controller.check()
+    // 模拟总大小已知却只下载一部分，并在下载中尝试再次检查更新。
     candidate.downloadAndInstall.mockImplementationOnce(async event => {
       event?.({ event: 'Started', data: { contentLength: 1000 } })
       event?.({ event: 'Progress', data: { chunkLength: 250 } })

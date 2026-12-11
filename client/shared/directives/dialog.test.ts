@@ -9,24 +9,30 @@ import { createApp, h, withDirectives, type App } from 'vue'
 import { vDialog } from './dialog'
 
 const apps: App[] = []
+// 把带真实弹窗指令的组件挂到指定容器，供测试访问和卸载。
 function mountDialog(content: string, parent = document.body) {
  const host = document.createElement('div')
  parent.append(host)
+ // 渲染带弹窗角色和指定内容的区块，并在该区块上应用指令。
  const app = createApp({ render: () => withDirectives(h('section', { role: 'dialog', innerHTML: content }), [[vDialog]]) })
  apps.push(app)
  app.mount(host)
  return { app, element: host.firstElementChild as HTMLElement }
 }
+// 向指定目标发送可取消的 Tab 事件，并返回事件供检查默认行为。
 function tab(shiftKey = false, target: EventTarget = document.activeElement!) {
  const event = new KeyboardEvent('keydown', { key: 'Tab', shiftKey, bubbles: true, cancelable: true })
  target.dispatchEvent(event)
  return event
 }
+// 在每个用例前模拟浏览器布局，让指令能识别可见的焦点目标。
 beforeEach(() => {
+ // 让带隐藏标记的节点或其后代没有布局矩形。
  vi.spyOn(HTMLElement.prototype, 'getClientRects').mockImplementation(function (this: HTMLElement) {
   return { length: this.closest('[hidden], [style*="display: none"]') ? 0 : 1 } as DOMRectList
  })
 })
+// 由内到外卸载剩余组件，清空页面并还原布局模拟。
 afterEach(() => {
  for (const app of apps.reverse()) app.unmount()
  apps.length = 0
@@ -68,6 +74,7 @@ it('contains escaped focus, handles document-level Tab, and releases listeners o
 
 it.each([null, '0', '-3'])('focuses an empty dialog and restores its original tabindex %s', original => {
  const host = document.createElement('div'); document.body.append(host)
+ // 把指令挂在外层容器上，验证无操作按钮时能聚焦内层对话框。
  const app = createApp({ render: () => withDirectives(h('div', [h('section', { role: 'dialog', tabindex: original }, 'No actions')]), [[vDialog]]) })
  apps.push(app); app.mount(host)
  const dialog = host.querySelector('section')!

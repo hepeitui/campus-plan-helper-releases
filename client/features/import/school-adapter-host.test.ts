@@ -4,9 +4,13 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 const host = readFileSync('src-tauri/src/school_adapter_host.js', 'utf8')
+// 轮询读取本轮状态或待处理交互，按请求标识回复，或取消本轮捕获。
 interface Controller { poll(): { done: boolean; error?: string; payload?: { courses: unknown[]; timeSlots: unknown[]; config: unknown; comboSchedule?: unknown }; interaction?: { requestId: string; kind: string; content?: string } }; resolve(id: string, value: unknown): boolean; cancel(): void }
+// 在测试窗口运行指定适配器脚本，并返回该轮次的内存控制器。
 const start = (source: string, id = 'round') => new Function('window', `return (${host})(${JSON.stringify(source)}, ${JSON.stringify(id)})`)(window) as Controller
+// 逐次等待 Promise 回调，使保存和交互完成后再检查控制器状态。
 const flush = async () => { for (let i = 0; i < 20; i++) await Promise.resolve() }
+// 清除上一轮适配器测试使用的页面内容。
 afterEach(() => { document.body.replaceChildren() })
 describe('pinned adapter memory-only bridge', () => {
   it('executes the actual URP adapter DOM parser and waits for all saves', async () => {

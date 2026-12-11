@@ -7,16 +7,20 @@
   // Schema references: lingion/sleepy, app/src/main/java/com/lingion/sleepy/data/jw/
   // JwNewUrpParser.kt, JwNewZfParser.kt, JwKingosoftParser.kt,
   // JwQzParser.kt and JwQzAppParser.kt (raw.githubusercontent.com/lingion/sleepy/main/).
-  // Only JSON literals and own data properties are read. No page code, getters,
-  // network requests, storage or session credentials participate in capture.
+  // 只读取 JSON 字面量和自有数据属性；采集时不执行页面代码或取值器，
+  // 也不发起网络请求、不访问存储、不使用会话凭据。
+  // 仅取自有属性的数据值，不触发继承属性或取值器。
   const own = (value, key) => value && typeof value === 'object'
     ? Object.getOwnPropertyDescriptor(value, key)?.value : undefined;
+  // 判断字段值是否为课表数据可接收的文本或数字。
   const scalar = value => typeof value === 'string' || typeof value === 'number';
+  // 从一条课表记录中提取指定的文本和数字字段。
   const pick = (value, keys) => Object.fromEntries(keys.flatMap(key => {
     const item = own(value, key);
     return scalar(item) ? [[key, item]] : [];
   }));
   let items = 0;
+  // 同时限制单个数组长度和本轮采集累计读取的记录数。
   const bounded = list => {
     if (!Array.isArray(list)) return [];
     items += list.length;
@@ -25,6 +29,7 @@
   };
   const zfKeys = ['kcm', 'kcmc', 'xm', 'jsxm', 'xqj', 'xqjmc', 'jcs', 'jc', 'zcd', 'cdmc'];
   const arrangementKeys = ['coureName', 'classDay', 'classSessions', 'continuingSession', 'classWeek', 'campusName', 'teachingBuildingName', 'classroomName'];
+  // 识别四类教务课表协议，只返回各协议允许的课表字段。
   function recognize(value) {
     const weeks = own(value, 'weeks');
     if (Array.isArray(weeks) && weeks.some(week => Array.isArray(own(week, 'data')) &&
@@ -67,22 +72,24 @@
     return undefined;
   }
   let visited = 0;
+  // 在有深度和访问次数限制的包裹结构中寻找已知协议数据。
   function find(value, depth = 0) {
     if (!value || typeof value !== 'object' || depth > 5) return undefined;
     if (++visited > 5000) throw new Error('SCHOOL_CAPTURE_TOO_LARGE');
     const found = recognize(value);
     if (found) return found;
-    // Bounded wrapper traversal without invoking arbitrary object accessors.
+    // 在限制范围内遍历包装结构，不调用任意对象的属性访问器。
     const keys = Array.isArray(value) ? Object.keys(value).slice(0, 1000) : ['data', 'result', 'datas', 'kbxx', 'xskbcx_json'];
     for (const key of keys) {
       const nested = find(own(value, key), depth + 1);
       if (nested) return nested;
     }
   }
+  // 从有界脚本文本中提取可直接解析的 JSON 容器，而不执行页面脚本。
   function jsonLiterals(text) {
     const values = [];
     if (text.length > 512 * 1024) return values;
-    // Balanced JSON containers only; assignments are never executed.
+    // 只处理括号成对闭合的 JSON 容器，不执行赋值语句。
     let start = -1, depth = 0, quoted = false, escaped = false;
     for (let i = 0; i < text.length && values.length < 50; i++) {
       const c = text[i];
@@ -95,7 +102,7 @@
       if (c === '"') { quoted = true; continue; }
       if (c === '{' || c === '[') { if (depth++ === 0) start = i; }
       else if ((c === '}' || c === ']') && depth > 0 && --depth === 0) {
-        try { values.push(JSON.parse(text.slice(start, i + 1))); } catch { /* Not JSON. */ }
+        try { values.push(JSON.parse(text.slice(start, i + 1))); } catch { /* 不是有效的 JSON。 */ }
       }
     }
     return values;
@@ -107,11 +114,11 @@
       try {
         const child = frame.contentDocument;
         if (child && !documents.includes(child)) { documents.push(child); windows.push(frame.contentWindow); }
-      } catch { /* Cross-origin frames remain isolated. */ }
+      } catch { /* 保持跨源框架的隔离。 */ }
     }
   }
   if (documents.some(doc => doc.readyState !== 'complete')) return { error: 'SCHOOL_PAGE_LOADING' };
-  // Login controls, not arbitrary words in a course title or navigation menu.
+  // 用登录控件判断是否为登录页，不用课程标题或导航菜单中的文字判断。
   if (documents.some(doc => Array.from(doc.querySelectorAll('input[type="password"]')).some(input => input.getClientRects().length > 0))) {
     return { error: 'SCHOOL_LOGIN_PAGE' };
   }
@@ -137,12 +144,13 @@
       }
     }
   } catch { return { error: 'SCHOOL_CAPTURE_TOO_LARGE' }; }
-  // Classic Qiangzhi semantic DOM wrapper, restricted to explicit coordinates.
+  // 解析旧版强智课表的语义化 DOM，只使用明确标出的坐标。
   if (!family) {
     const courses = [];
     for (const doc of documents) {
       for (const table of Array.from(doc.querySelectorAll('table#kbtable, table#timetable'))) {
         if (!table.getClientRects().length) continue;
+        // 将强智课表表头中的中文星期转为 1 至 7，其他内容返回 0。
         const day = text => {
           const match = /^(?:星期|周)([一二三四五六日天])$/.exec(text.trim());
           return match ? Math.min(7, '一二三四五六日天'.indexOf(match[1]) + 1) : 0;
@@ -159,10 +167,11 @@
             fragment.innerHTML = html;
             const root = fragment.content;
             if (!root.textContent.trim()) continue;
+            // 按标题读取课程片段内某个字段的纯文本。
             const field = title => root.querySelector(`[title="${title}"]`)?.textContent?.trim() ?? '';
             const schedule = field('周次(节次)');
             const match = /^(.+?)\s*\[([^\]]+)\]\s*$/.exec(schedule);
-            // Read the course-name prefix as text, never return source HTML.
+            // 把课程名前缀作为纯文本读取，不返回源 HTML。
             const firstField = root.querySelector('[title]');
             let name = '';
             if (firstField) {
@@ -194,7 +203,7 @@
         while (column < maxColumns && matrix[r][column] !== undefined) column++;
         if (column >= maxColumns) break;
         const text = (cell.innerText ?? cell.textContent ?? '').trim();
-        // HTML rowspan=0 means all remaining rows of the row group.
+        // 在 HTML 中，rowspan=0 表示跨到当前行组的最后一行。
         const groupRows = Array.from(rows[r].parentElement.rows ?? []);
         const remainingGroupRows = groupRows.length - groupRows.indexOf(rows[r]);
         const height = Math.min(cell.rowSpan === 0 ? remainingGroupRows : Math.max(1, cell.rowSpan), rows.length - r);

@@ -18,18 +18,21 @@ const android = /Android/i.test(navigator.userAgent)
 const pickerAvailable = isTauri() && !android
 let draftRevision = 0
 
+// 更新手输路径草稿并清除提示，使未返回的初始读取不再覆盖它。
 function editPath(event: Event) {
   draftRevision++
   path.value = (event.target as HTMLInputElement).value
   notice.value = ''; error.value = ''
 }
+// 读取已保存的路径；仅在读取期间草稿未被编辑或选择时填入。
 async function load() {
   const revision = draftRevision
   try {
     const loaded = await loadGlobalWorkspaceRoot()
     if (revision === draftRevision) path.value = loaded ?? ''
-  } catch { /* Leave the current draft unchanged when loading fails. */ }
+  } catch { /* 加载失败时保留当前草稿。 */ }
 }
+// 打开桌面系统目录选择器，只在选中目录后更新草稿，不立即保存。
 async function choose() {
   if (!pickerAvailable || busy.value || choosing.value) return
   choosing.value = true; error.value = ''
@@ -43,6 +46,7 @@ async function choose() {
   } catch (cause) { error.value = t('settings.path.choose-error', { error: String(cause) }) }
   finally { choosing.value = false }
 }
+// 保存去除首尾空白的路径，再重载工作区并刷新界面状态。
 async function save() {
   if (!path.value.trim() || busy.value || choosing.value) return
   draftRevision++
@@ -54,6 +58,7 @@ async function save() {
     notice.value = t('settings.path.saved')
   } catch (cause) { error.value = t('settings.path.save-error', { error: String(cause) }) } finally { busy.value = false }
 }
+// 组件首次挂载时读取已保存的工作区根目录。
 onMounted(load)
 </script>
 

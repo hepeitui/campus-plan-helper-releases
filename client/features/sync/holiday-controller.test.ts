@@ -5,7 +5,9 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import { acquireHolidayController, createHolidayController } from './holiday-controller'
 import { emptyHolidaySyncState, loadHolidaySyncState } from './holidays'
 const sourceUrl = 'https://example.edu/holidays.json'
+// 每次创建可单独消费的国庆节 JSON 响应。
 const response = () => new Response('[{"date":"2026-10-01","name":"国庆节"}]')
+// 清除上一个用例写入的本机节假日偏好和缓存。
 beforeEach(() => localStorage.clear())
 it('automatically loads on startup without settings and shares concurrent manual refresh', async () => {
   const fetcher = vi.fn<typeof fetch>().mockResolvedValue(response())
@@ -21,6 +23,7 @@ it('automatically loads on startup without settings and shares concurrent manual
 })
 it.each(['disable', 'source', 'reset', 'dispose'])('invalidates a late response on %s', async action => {
   let resolve!: (value: Response) => void
+  // 首次请求由用例稍后完成，后续请求保持等待，以单独观察迟到响应。
   const fetcher = vi.fn<typeof fetch>().mockImplementationOnce(() => new Promise(done => { resolve = done })).mockImplementation(() => new Promise(() => {}))
   const controller = createHolidayController({ state: { ...emptyHolidaySyncState(), sourceUrl }, fetcher })
   const pending = controller.refresh()

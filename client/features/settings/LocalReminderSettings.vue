@@ -17,28 +17,36 @@ const notice = ref('')
 const permissionKeys = { granted: 'granted', denied: 'denied', unknown: 'unknown', not_applicable: 'not-applicable' } as const
 let epoch = 0
 let disposed = false
+// 在当前工作区串行处理提醒操作，只接受仍对这个工作区有效的结果。
 async function run(action: (id: string) => Promise<XxtAutomationStatus | void>) {
   const id = workspace.value?.workspaceId
   if (!available || !id || busy.value || disposed) return
   const token = epoch
+  // 确认操作期间组件没有卸载、工作区没有切换。
   const current = () => !disposed && token === epoch && workspace.value?.workspaceId === id
   busy.value = true; notice.value = ''
   try { const value = await action(id); if (current() && value) automation.value = value }
   catch (error) { if (current()) notice.value = t('reminder.operation-failed', { error: String(error) }) }
   finally { if (current()) busy.value = false }
 }
+// 重新读取当前工作区的提醒设置和设备权限。
 function reload() { return run(id => xxtAutomationStatus(id)) }
+// 提交单个提醒开关，保存成功前让复选框继续显示已确认的值。
 function configure(key: keyof Pick<XxtAutomationSettings, 'systemNotificationsEnabled' | 'exactRemindersEnabled'>, event: Event) {
   const input = event.currentTarget as HTMLInputElement
   const desired = input.checked
   input.checked = automation.value?.settings[key] ?? false
   return run(id => configureXxtAutomation({ [key]: desired }, id))
 }
+// 返回可见页面时刷新权限，反映用户在系统设置中的更改。
 function resume() { if (document.visibilityState === 'visible') void reload() }
+// 监听工作区标识；切换时清空旧状态，让未完成的操作失效并读取新状态。
 watch(() => workspace.value?.workspaceId, () => {
   ++epoch; busy.value = false; automation.value = null; notice.value = ''; void reload()
 }, { flush: 'sync' })
+// 挂载后读取初始状态，并监听窗口聚焦和页面可见性变化。
 onMounted(() => { void reload(); window.addEventListener('focus', resume); document.addEventListener('visibilitychange', resume) })
+// 卸载前移除监听，让尚未返回的请求不再更新组件。
 onBeforeUnmount(() => { disposed = true; ++epoch; window.removeEventListener('focus', resume); document.removeEventListener('visibilitychange', resume) })
 </script>
 <template>

@@ -21,6 +21,7 @@ ABI_KEYS = {
 MAX_APK_SIZE = 256 * 1024 * 1024
 
 
+# 从 aapt 输出提取包名、版本、最低 SDK 和 ABI，拒绝调试包及不支持的架构。
 def apk_metadata(badging):
     package = re.search(r"^package: (.+)$", badging, re.MULTILINE)
     sdk = re.search(r"^sdkVersion:'(\d+)'$", badging, re.MULTILINE)
@@ -43,8 +44,9 @@ def apk_metadata(badging):
             "minSdk": int(sdk[1]), "abis": list(dict.fromkeys(abis))}
 
 
+# 校验 Tauri 签名的格式和签名密钥标识，返回签名原文；APK 验签由客户端完成。
 def signature_text(path, public_key):
-    # Tauri .sig files already contain base64 text; do not base64-encode them again.
+    # Tauri 的 .sig 文件本身就是 Base64 文本，不要再编码一次。
     if path.stat().st_size > 16 * 1024:
         raise ValueError("Updater signature is too large.")
     signature = path.read_text(encoding="ascii").strip()
@@ -66,14 +68,15 @@ def signature_text(path, public_key):
         raise ValueError("A prehashed Tauri minisign signature is required.")
     if key[2:10] != signed[2:10]:
         raise ValueError("APK updater signing identity does not match the embedded public key.")
-    # The official signer generated this signature. Clients cryptographically verify all APK bytes.
+    # 此签名由正式签名方生成；客户端会对整个 APK 做密码学验签。
     return signature
 
 
+# 确认发布草稿对应目标稳定版本，再用获准的 HTTPS 发布页构造 APK 下载链接。
 def release_download_url(release, tag, filename, release_page, allowed_hosts):
     if release.get("tag_name") != tag or release.get("draft") is not True or release.get("prerelease"):
         raise ValueError("Only the matching stable draft release can receive update metadata.")
-    # Draft html_url uses an untagged display slug, not the future download tag.
+    # 草稿的 html_url 使用不带标签的显示标识，不是发布后下载地址中的版本标签。
     url = urlsplit(release_page)
     suffix = "/releases/latest"
     if (url.scheme != "https" or url.hostname not in allowed_hosts or url.username or url.password
@@ -84,6 +87,7 @@ def release_download_url(release, tag, filename, release_page, allowed_hosts):
     return urlunsplit((url.scheme, url.netloc, path, "", ""))
 
 
+# 核对 APK 与发布配置是否一致，按实际 ABI 生成包含文件大小、摘要和签名的更新清单。
 def generate(apk, signature, config, release, tag, metadata):
     version = config["version"]
     if not re.fullmatch(r"\d+\.\d+\.\d+", version) or tag != "v" + version:
@@ -116,6 +120,7 @@ def generate(apk, signature, config, release, tag, metadata):
     return encoded
 
 
+# 读取命令行指定的发布资料，调用 aapt 检查 APK，并将生成的清单写入输出文件。
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--apk", type=Path, required=True)

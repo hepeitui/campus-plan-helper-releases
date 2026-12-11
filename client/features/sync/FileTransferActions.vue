@@ -20,6 +20,7 @@ const previewHeading = ref<HTMLElement>()
 const localWorkspaces = ref<string[]>([]), selectedWorkspace = ref('')
 let epoch = 0, disposed = false
 
+// 清空覆盖预览和导出同意，并让尚未返回的操作结果失效。
 function reset() {
   epoch++
   preview.value = undefined
@@ -27,10 +28,14 @@ function reset() {
   exportOpen.value = false
   exportConfirmed.value = false
 }
+// 工作区或修订一变就同步清理旧预览和确认状态。
 watch([() => workspace.value?.workspaceId, () => workspace.value?.workspaceRevision], reset, { flush: 'sync' })
+// 组件卸载前让所有未完成的操作结果失效。
 onBeforeUnmount(() => { disposed = true; reset() })
+// 判断异步操作是否仍可更新当前迁移界面。
 const current = (token: number) => !disposed && token === epoch
 
+// 在原生环境中逐个执行迁移操作，并只为仍有效的操作显示错误。
 async function run(action: (token: number) => Promise<void>) {
   if (busy.value || !available) return
   busy.value = true
@@ -41,6 +46,7 @@ async function run(action: (token: number) => Promise<void>) {
   catch (cause) { if (current(token)) error.value = recoveryError(cause) }
   finally { busy.value = false }
 }
+// 打开未勾选同意的隐私确认面板，并将焦点移到标题。
 async function requestExport() {
   if (busy.value || !available) return
   exportConfirmed.value = false
@@ -48,12 +54,14 @@ async function requestExport() {
   await nextTick()
   exportHeading.value?.focus()
 }
+// 关闭导出确认面板、撤回本次同意并将焦点还给导出按钮。
 async function cancelExport() {
   exportOpen.value = false
   exportConfirmed.value = false
   await nextTick()
   exportButton.value?.focus()
 }
+// 用户明确同意后调用原生导出，并区分文件已写入和取消保存。
 async function exportFile() {
   if (!exportOpen.value || !exportConfirmed.value) return
   await run(async token => {
@@ -63,6 +71,7 @@ async function exportFile() {
     await cancelExport()
   })
 }
+// 清除旧预览，再打开本机文件选择器并展示新记录包的覆盖预览。
 async function openFile() {
   if (busy.value || !available) return
   reset()
@@ -76,6 +85,7 @@ async function openFile() {
     } else notice.value = t('migration.selection-cancelled')
   })
 }
+// 仅在用户确认覆盖后提交当前预览，并采纳原生返回的工作区。
 async function restore() {
   const frozen = preview.value
   if (!frozen || !confirmed.value || busy.value) return
@@ -88,12 +98,14 @@ async function restore() {
     notice.value = t('migration.restored')
   })
 }
+// 读取本机已有的工作区标识，供切换下拉框使用。
 async function listLocal() {
   await run(async token => {
     const ids = await invoke<string[]>('list_workspaces')
     if (current(token)) localWorkspaces.value = ids
   })
 }
+// 请求原生端切换到选中的本机工作区，并应用返回的工作区。
 async function switchLocal() {
   const workspaceId = selectedWorkspace.value
   if (!workspaceId) return

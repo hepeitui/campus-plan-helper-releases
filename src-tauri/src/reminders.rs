@@ -10,14 +10,18 @@ pub struct ReminderNotification {pub workspace_id:String,pub job_id:String,pub t
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub enum NotificationDelivery {Submitted,Blocked}
 pub trait ReminderPlatform:Send+Sync {
+    // 请求系统投递提醒，返回提交或拦截结果，不声称通知已展示。
     fn submit(&self,notification:ReminderNotification)->PlatformFuture<'_,NotificationDelivery>;
-    /// Replaces the workspace's previous wake-up, or cancels it when next is None.
+    /// 替换该工作区上次安排的唤醒；若 next 为 None，则取消原有安排。
     fn schedule<'a>(&'a self,workspace_id:&'a str,next:Option<DateTime<Utc>>,exact:bool)->PlatformFuture<'a,()>;
 }
 pub struct ReminderRuntime {workspace:Arc<WorkspaceRuntime>,platform:Arc<dyn ReminderPlatform>}
 impl ReminderRuntime {
+    // 绑定工作区运行时与平台提醒接口，让作业逻辑不依赖具体操作系统。
     pub fn new(workspace:Arc<WorkspaceRuntime>,platform:Arc<dyn ReminderPlatform>)->Self {Self{workspace,platform}}
+    // 确认工作区仍是当前目标后，读取其自动化与提醒设置。
     pub async fn load(&self,workspace_id:&str)->Result<XxtAutomationSettings,String> {self.workspace.expected(workspace_id).await?.load_xxt_automation_settings().await.map_err(|e|e.to_string())}
+    // 重算工作区提醒作业，按通知设置更新最近的系统唤醒时间或取消唤醒。
     pub async fn reconcile(&self,workspace_id:&str,now:DateTime<Utc>)->Result<(),String> {
         let _operation=self.workspace.operation.lock().await;
         let store=self.workspace.expected(workspace_id).await?;
@@ -27,6 +31,7 @@ impl ReminderRuntime {
         if let Err(error)=self.platform.schedule(workspace_id,next,settings.exact_reminders_enabled).await {store.record_reminder_schedule_error(&error).await.map_err(|e|e.to_string())?;return Err(error)}
         Ok(())
     }
+    // 认领单个到期作业，按通知设置尝试提交，再记录提交、拦截或失败。
     pub async fn fire(&self,workspace_id:&str,job_id:&str,now:DateTime<Utc>)->Result<(),String> {
         let _operation=self.workspace.operation.lock().await;
         let store=self.workspace.expected(workspace_id).await?;
@@ -36,13 +41,15 @@ impl ReminderRuntime {
         store.finish_reminder(job_id,state,error).await.map_err(|e|e.to_string())?;
         result.map(|_|())
     }
+    // 重算并处理工作区所有到期提醒，随后更新下一次唤醒并返回首个错误。
     pub async fn fire_due(&self,workspace_id:&str,now:DateTime<Utc>)->Result<(),String> {
-        // Persist threshold jumping before processing callbacks, even when offline.
+        // 即使离线，也要在处理回调前先保存跳过已错过提醒档位的结果。
         let jobs={let _operation=self.workspace.operation.lock().await;self.workspace.expected(workspace_id).await?.reconcile_reminders(now).await.map_err(|e|e.to_string())?};
         let mut first_error=None;
         for job in jobs {if matches!(job.state.as_str(),"pending"|"failed"|"posting") && DateTime::parse_from_rfc3339(&job.fire_at).is_ok_and(|d|d.with_timezone(&Utc)<=now) {if let Err(error)=self.fire(workspace_id,&job.id,now).await {first_error.get_or_insert(error);}}}
         if let Err(error)=self.reconcile(workspace_id,now).await {first_error.get_or_insert(error);}
         first_error.map_or(Ok(()),Err)
     }
+    // 撤销指定工作区的平台唤醒安排，不删除数据库中的提醒作业。
     pub async fn cancel_workspace(&self,workspace_id:&str)->Result<(),String> {self.platform.schedule(workspace_id,None,false).await}
 }

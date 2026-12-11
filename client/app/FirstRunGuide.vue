@@ -11,11 +11,13 @@ import { useI18n } from '../i18n'
 import type { OnboardingPage, OnboardingResult } from './onboarding'
 const { t } = useI18n()
 
-// Driver accepts HTML. Only these static tags are markup; translations are text.
+// Driver 接收 HTML。只有这里的静态标签作为标记，翻译内容仅作为文本。
 function escapeText(text: string) {
   return text.replace(/[&<>"']/g, character => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[character]!))
 }
+// 把一条翻译包成安全的引导说明段落。
 const paragraph = (key: string) => `<p>${escapeText(t(key))}</p>`
+// 把同一翻译分组下的条目按传入顺序组成有序列表，逐项转义文字。
 const list = (prefix: string, keys: string[]) => `<ol>${keys.map(key => `<li>${escapeText(t(`${prefix}.${key}`))}</li>`).join('')}</ol>`
 
 const props = defineProps<{
@@ -67,20 +69,23 @@ let navigating = false
 let currentIndex = 0
 let result: OnboardingResult | undefined
 
+// 只向宿主报告一次引导结果，未指定原因时按中断处理。
 function notifyClosed() {
   if (disposed || ended) return
   ended = true
   emit('close', result ?? 'interrupted')
 }
 
+// 记录本次结束原因并销毁引导；尚未初始化时也通知宿主。
 function finish(reason: OnboardingResult) {
   if (disposed || ended || result) return
   result = reason
   tour?.destroy()
-  // A rejected initial preparePage has no initialized Driver to destroy.
+  // 首次调用 preparePage 被拒绝时，Driver 尚未初始化，无需销毁。
   notifyClosed()
 }
 
+// 根据当前页面的可见元素生成引导步骤，入口不可见时改用文字说明。
 function buildSteps(): DriveStep[] {
   return sections.map((section, index) => {
     const hiddenImport = index === 1 && !props.schoolImportEnabled
@@ -105,6 +110,7 @@ function buildSteps(): DriveStep[] {
   })
 }
 
+// 等目标页面渲染并展开必要的折叠区后，再定位并显示指定步骤。
 async function goTo(index: number): Promise<void> {
   const section = sections[index]
   if (!section || disposed || ended || result || navigating) return
@@ -112,7 +118,7 @@ async function goTo(index: number): Promise<void> {
   try {
     await props.preparePage(section.page)
     if (disposed || ended || result || !tour) return
-    // Opening a disclosure only reveals the tutorial target; never activate its controls.
+    // 展开折叠区只为显示引导目标，不触发其中的控件。
     const target = section.selector && !(index === 1 && !props.schoolImportEnabled)
       ? document.querySelector(section.selector) : undefined
     let ancestor = target?.parentElement
@@ -120,7 +126,7 @@ async function goTo(index: number): Promise<void> {
       if (ancestor instanceof HTMLDetailsElement) ancestor.open = true
       ancestor = ancestor.parentElement
     }
-    // setSteps clears Driver's old DOM without firing a closing lifecycle.
+    // setSteps 会清除 Driver 的旧 DOM，但不会触发关闭阶段的生命周期回调。
     tour.setSteps(buildSteps())
     currentIndex = index
     tour.drive(index)
@@ -131,6 +137,7 @@ async function goTo(index: number): Promise<void> {
   }
 }
 
+// 将引导弹窗限制在可视视口内，目标缺失或窄屏放不下时居中显示。
 function positionPopover(popover: PopoverDOM) {
   const viewport = window.visualViewport
   const width = viewport?.width ?? document.documentElement.clientWidth
@@ -140,8 +147,8 @@ function positionPopover(popover: PopoverDOM) {
   const wrapper = popover.wrapper
   wrapper.style.maxHeight = `${Math.max(0, height - 32)}px`
   wrapper.style.maxWidth = `${Math.max(0, width - 32)}px`
-  // Driver supplies a connected dummy element for untargeted steps. Only the
-  // element we actually configured is an anchor; the dummy must stay centered.
+  // 对于没有指定目标的步骤，Driver 会提供一个已挂到文档的占位元素。
+  // 只有实际配置的元素才是定位目标；使用占位元素时，弹窗应保持居中。
   const target = tour?.getActiveStep()?.element
   const rect = target instanceof Element && target.isConnected
     ? target.getBoundingClientRect() : undefined
@@ -165,9 +172,10 @@ function positionPopover(popover: PopoverDOM) {
       wrapper.style.bottom = 'auto'
     }
   }
-  // Driver recomputes positioning and arrow classes before each invocation.
+  // Driver 每次调用此函数前，都会重新计算弹窗位置和箭头的 CSS 类名。
 }
 
+// 用主题样式和无障碍配置初始化引导组件，并开启第一步。
 onMounted(() => {
   const tokens = getComputedStyle(document.documentElement)
   tour = driver({
@@ -183,9 +191,13 @@ onMounted(() => {
     showButtons: ['next', 'previous', 'close'],
     nextBtnText: escapeText(t('onboarding.next')), prevBtnText: escapeText(t('onboarding.previous')),
     doneBtnText: escapeText(t('onboarding.start')), closeBtnLabel: t('onboarding.exit'),
+    // 下一步按钮按当前序号前进，由切页流程等待新目标就绪。
     onNextClick: () => { void goTo(currentIndex + 1) },
+    // 上一步按钮回到前一个步骤，必要时切回原页面。
     onPrevClick: () => { void goTo(currentIndex - 1) },
+    // 没有正在切换的步骤时，将最后一步的确认视为完成。
     onDoneClick: () => { if (!navigating) finish('completed') },
+    // 为弹窗绑定无障碍标题和描述，并提供文字退出按钮。
     onPopoverRender: (popover) => {
       popover.wrapper.setAttribute('aria-modal', 'true')
       popover.wrapper.setAttribute('aria-labelledby', popover.title.id)
@@ -194,16 +206,18 @@ onMounted(() => {
       exit.type = 'button'
       exit.className = 'driver-popover-footer-btn campus-onboarding-exit'
       exit.textContent = t('onboarding.exit')
+      // 用户点击文字退出按钮时，把结果记为主动退出。
       exit.addEventListener('click', () => finish('dismissed'))
       popover.footerButtons.prepend(exit)
     },
     onPopoverPositioned: positionPopover,
+    // 将关闭按钮和 Escape 视为退出，其他未指定原因的销毁视为中断。
     onDestroyStarted: (_element, _step, options) => {
       if (!result) {
         result = options.reason === 'close' || options.reason === 'escape'
           ? 'dismissed' : 'interrupted'
       }
-      // Public destroy bypasses onDestroyStarted; this is not recursive.
+      // 公开的 destroy 方法不会触发 onDestroyStarted，因此不会递归调用。
       tour?.destroy()
     },
     onDestroyed: notifyClosed,
@@ -211,6 +225,7 @@ onMounted(() => {
   void goTo(0)
 })
 
+// 宿主卸载时销毁引导，并阻止晚到的回调再通知宿主。
 onBeforeUnmount(() => {
   disposed = true
   tour?.destroy()

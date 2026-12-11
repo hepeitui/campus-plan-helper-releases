@@ -8,7 +8,6 @@ use sqlx::{sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions},
 use std::{collections::BTreeMap, path::Path, time::Duration};
 use tokio::sync::Mutex;
 use uuid::Uuid;
-mod cloud;
 mod replication;
 pub mod reminders;
 
@@ -28,16 +27,16 @@ pub enum StoreError {
     #[error("SERIALIZATION: {0}")] Serialization(#[from] serde_json::Error),
     #[error("FILESYSTEM: {0}")] Filesystem(#[from] std::io::Error),
 }
-/// The shell obtains both values from platform secure storage. The binding must
-/// be a random secret of at least 32 bytes, unique to this installation/profile.
-/// Never restore it or device_id from a business backup.
+/// 应用外壳从平台安全存储中取得这两个值。绑定凭据必须是
+/// 至少 32 字节的随机秘密数据，并且仅用于当前安装或配置。
+/// 不得从业务备份恢复该凭据或 device_id。
 #[derive(Clone, Debug)]
 pub struct Identity { pub device_id: String, pub secure_binding: String }
 
 pub struct LocalStore { pool: SqlitePool, workspace_id: String, pub(crate) gate: Mutex<()> }
 const MAX_SAFE: u64 = 9_007_199_254_740_991;
 const SCHEMA: &str = "
-CREATE TABLE IF NOT EXISTS metadata (singleton INTEGER PRIMARY KEY CHECK(singleton=1), workspace_id TEXT NOT NULL, device_id TEXT NOT NULL, binding_hash TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 0, sequence INTEGER NOT NULL DEFAULT 0, dirty INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS metadata (singleton INTEGER PRIMARY KEY CHECK(singleton=1), workspace_id TEXT NOT NULL, device_id TEXT NOT NULL, binding_hash TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 0, sequence INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS entities (id TEXT PRIMARY KEY, kind TEXT NOT NULL, revision INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS entity_versions (version_id TEXT PRIMARY KEY, entity_id TEXT NOT NULL REFERENCES entities(id), clock TEXT NOT NULL, deleted INTEGER NOT NULL, payload TEXT);
 CREATE TABLE IF NOT EXISTS import_previews (id TEXT PRIMARY KEY, revision INTEGER NOT NULL, generation TEXT NOT NULL, fingerprint TEXT NOT NULL, input_hash TEXT NOT NULL, commands TEXT NOT NULL, consumed INTEGER NOT NULL DEFAULT 0);
@@ -45,18 +44,25 @@ CREATE TABLE IF NOT EXISTS import_selection (singleton INTEGER PRIMARY KEY CHECK
 CREATE TABLE IF NOT EXISTS notification_events (id TEXT PRIMARY KEY, entity_id TEXT, kind TEXT NOT NULL, payload TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS notification_receipts (event_id TEXT NOT NULL REFERENCES notification_events(id), channel TEXT NOT NULL, PRIMARY KEY(event_id,channel));
 CREATE TABLE IF NOT EXISTS outbox (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, entity_id TEXT, workspace_revision INTEGER NOT NULL, processed INTEGER NOT NULL DEFAULT 0);
-CREATE TABLE IF NOT EXISTS pending_uploads (id TEXT PRIMARY KEY, binding_generation INTEGER NOT NULL, workspace_revision INTEGER NOT NULL, bytes BLOB NOT NULL);
 CREATE TABLE IF NOT EXISTS source_mappings (source_id TEXT PRIMARY KEY, entity_id TEXT NOT NULL REFERENCES entities(id), binding TEXT NOT NULL);
 ";
+const SETTINGS_SCHEMA: &str = "
+CREATE TABLE integration_settings (
+ singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+ xxt_enabled INTEGER NOT NULL DEFAULT 0 CHECK(xxt_enabled IN(0,1))
+);
+";
 impl LocalStore {
-    // Executor::execute returns a boxed Send future for this concrete SQLite
-    // connection. Keep the whole static DDL batch in the opening transaction;
-    // RawSql's generic execution future cannot satisfy native command Send bounds.
+    // 对于这里使用的 SQLite 连接，Executor::execute 返回装箱的 Send future。
+    // 将整批静态 DDL 保留在打开数据库时的事务内；
+    // RawSql 的泛型执行 future 不满足原生命令的 Send 约束。
     async fn execute_schema(tx:&mut Transaction<'_,Sqlite>,schema:&'static str)->Result<()> {
         sqlx::Executor::execute(&mut **tx,schema).await?;
         Ok(())
     }
+    // 返回此数据库绑定的工作区 ID。
     pub fn workspace_id(&self)->&str {&self.workspace_id}
+    // 打开工作区数据库，应用迁移、核对本机身份并恢复本地版本计数。
     pub async fn open(root: impl AsRef<Path>, workspace_id: &str, identity: Identity) -> Result<Self> {
         if Uuid::parse_str(workspace_id).is_err() { return Err(StoreError::WorkspaceMismatch); }
         if Uuid::parse_str(&identity.device_id).is_err() || identity.secure_binding.len()<32 { return Err(StoreError::IdentityUnavailable); }
@@ -67,15 +73,23 @@ impl LocalStore {
         let pool=SqlitePoolOptions::new().max_connections(1).connect_with(options).await?;
         let mut tx=pool.begin().await?;
         let version:i64=sqlx::query_scalar("PRAGMA user_version").fetch_one(&mut *tx).await?;
-        if version>6 { return Err(StoreError::InvalidPayload); }
+        if version>7 { return Err(StoreError::InvalidPayload); }
         if version==0 { Self::execute_schema(&mut tx,SCHEMA).await?; }
         if version<2 {
-            Self::execute_schema(&mut tx,cloud::SCHEMA).await?;
-            sqlx::query("PRAGMA user_version=2").execute(&mut *tx).await?;
+            Self::execute_schema(&mut tx,SETTINGS_SCHEMA).await?;
+            sqlx::query("INSERT INTO integration_settings(singleton) VALUES(1)").execute(&mut *tx).await?;
         }
         if version<3 {
             Self::execute_schema(&mut tx,reminders::SCHEMA).await?;
-            sqlx::query("PRAGMA user_version=3").execute(&mut *tx).await?;
+        }
+        if (1..7).contains(&version) {
+            // 保留现有学习通设置，移除旧云端配置、上传队列和缓存。
+            if version>=2 {
+                Self::execute_schema(&mut tx,"ALTER TABLE integration_settings RENAME TO integration_settings_old;").await?;
+                Self::execute_schema(&mut tx,SETTINGS_SCHEMA).await?;
+                Self::execute_schema(&mut tx,"INSERT INTO integration_settings(singleton,xxt_enabled) SELECT singleton,xxt_enabled FROM integration_settings_old; DROP TABLE integration_settings_old;").await?;
+            }
+            Self::execute_schema(&mut tx,"ALTER TABLE metadata DROP COLUMN dirty; DROP TABLE IF EXISTS pending_uploads; DROP TABLE IF EXISTS remote_cache; DROP TABLE IF EXISTS sync_header; DROP TABLE IF EXISTS sync_failure;").await?;
         }
         Self::execute_schema(&mut tx,replication::SCHEMA).await?;
         replication::seed_fingerprints(&mut tx).await?;
@@ -84,11 +98,10 @@ impl LocalStore {
         if let Some(row)=existing {
             if row.get::<String,_>("workspace_id")!=workspace_id { return Err(StoreError::WorkspaceMismatch); }
             if row.get::<String,_>("binding_hash")!=binding || row.get::<String,_>("device_id")!=identity.device_id {
-                // The secure shell's ID is trusted only when its binding matches.
-                // A new supplied secure identity is safe; never retain cloned DB identity.
-                sqlx::query("UPDATE metadata SET device_id=?,binding_hash=?,sequence=0,dirty=1 WHERE singleton=1")
+                // 只有绑定凭据匹配，才信任安全存储提供的 ID。
+                // 可以使用新提供的安全身份，但不能沿用从别处复制来的数据库身份。
+                sqlx::query("UPDATE metadata SET device_id=?,binding_hash=?,sequence=0 WHERE singleton=1")
                     .bind(&identity.device_id).bind(&binding).execute(&mut *tx).await?;
-                sqlx::query("DELETE FROM pending_uploads").execute(&mut *tx).await?;
                 if row.get::<String,_>("device_id")==identity.device_id {
                     return Err(StoreError::IdentityUnavailable);
                 }
@@ -99,17 +112,11 @@ impl LocalStore {
         }
         if version<4 {
             replication::migrate_events(&mut tx).await?;
-            sqlx::query("PRAGMA user_version=4").execute(&mut *tx).await?;
         }
-        if version<5 {
-            sqlx::query("PRAGMA user_version=5").execute(&mut *tx).await?;
+        if version<7 {
+            sqlx::query("PRAGMA user_version=7").execute(&mut *tx).await?;
         }
-        // Kind is stored as TEXT: reserve the new reader version without rewriting
-        // entity IDs, causal heads, revisions, tombstones, or installation identity.
-        if version<6 {
-            sqlx::query("PRAGMA user_version=6").execute(&mut *tx).await?;
-        }
-        // Recover the high-water mark once on open; edits then allocate in O(1).
+        // 打开数据库时一次性恢复已用序号的最大值，之后编辑时分配序号只需 O(1)。
         let clocks=sqlx::query_scalar::<_,String>("SELECT clock FROM entity_versions").fetch_all(&mut *tx).await?;
         let mut observed=0u64;
         for encoded in clocks {
@@ -122,13 +129,16 @@ impl LocalStore {
         tx.commit().await?;
         Ok(Self {pool,workspace_id:workspace_id.into(),gate:Mutex::new(())})
     }
+    // 消费存储实例并等待其 SQLite 连接池关闭。
     pub async fn close(self) { self.pool.close().await; }
+    // 核对工作区 ID，并在同一读事务中加载工作区数据。
     pub async fn load_workspace(&self, workspace_id: &str) -> Result<Workspace> {
         if workspace_id!=self.workspace_id { return Err(StoreError::WorkspaceMismatch); }
         let _guard=self.gate.lock().await;
         let mut tx=self.pool.begin().await?;
         let workspace=self.read(&mut tx).await?; tx.commit().await?; Ok(workspace)
     }
+    // 在调用方的事务内组装工作区元数据、实体版本和集成设置。
     async fn read(&self,tx:&mut Transaction<'_,Sqlite>)->Result<Workspace> {
         let row=sqlx::query("SELECT revision,device_id FROM metadata WHERE singleton=1").fetch_one(&mut **tx).await?;
         let rows=sqlx::query("SELECT id,kind,revision FROM entities ORDER BY id").fetch_all(&mut **tx).await?;
@@ -149,10 +159,10 @@ impl LocalStore {
             let versions=grouped.remove(&id).unwrap_or_default();
             entities.push(Entity {id,kind:serde_json::from_str(&entity.get::<String,_>("kind"))?,revision:entity.get::<i64,_>("revision") as u64,versions});
         }
-        // Cloud configuration remains on disk solely for old-schema compatibility.
         let xxt_enabled:bool=sqlx::query_scalar("SELECT xxt_enabled FROM integration_settings WHERE singleton=1").fetch_one(&mut **tx).await?;
-        Ok(Workspace {workspace_id:self.workspace_id.clone(),workspace_revision:row.get::<i64,_>("revision") as u64,device_id:row.get("device_id"),entities,settings:Settings{cloud_enabled:false,xxt_enabled}})
+        Ok(Workspace {workspace_id:self.workspace_id.clone(),workspace_revision:row.get::<i64,_>("revision") as u64,device_id:row.get("device_id"),entities,settings:Settings{xxt_enabled}})
     }
+    // 在预期实体修订下提交普通编辑，验证依赖并返回更新后的工作区。
     pub async fn commit(&self,command:Command,expected_revision:u64)->Result<Workspace> {
         validation::validate(&command)?;
         let _guard=self.gate.lock().await;
@@ -162,6 +172,7 @@ impl LocalStore {
         Self::write(&mut tx,&command,Some(expected_revision)).await?;
         let workspace=self.read(&mut tx).await?; tx.commit().await?; Ok(workspace)
     }
+    // 在预期实体修订下用明确选择解决内容冲突。
     pub async fn resolve_conflict(&self,command:Command,expected_revision:u64)->Result<Workspace> {
         validation::validate(&command)?;
         let _guard=self.gate.lock().await;
@@ -170,14 +181,14 @@ impl LocalStore {
         validation::validate_transaction(&workspace,std::slice::from_ref(&command))?;
         Self::write_intent(&mut tx,&command,Some(expected_revision),true).await?;
         let updated=self.read(&mut tx).await?;
-        let conflicts=updated.entities.iter().filter(|entity|crate::sync::merge::conflicted(&entity.versions)).count();
-        sqlx::query("UPDATE integration_settings SET conflicts=? WHERE singleton=1").bind(conflicts as i64).execute(&mut *tx).await?;
         tx.commit().await?;
         Ok(updated)
     }
+    // 在现有事务中写入普通编辑，不允许它自动解决内容冲突。
     async fn write(tx:&mut Transaction<'_,Sqlite>,c:&Command,expected:Option<u64>)->Result<bool> {
         Self::write_intent(tx,c,expected,false).await
     }
+    // 按修订和冲突处理意图写入新因果版本，内容未变时不增加修订。
     async fn write_intent(tx:&mut Transaction<'_,Sqlite>,c:&Command,expected:Option<u64>,resolve:bool)->Result<bool> {
         let kind=serde_json::to_string(&c.kind)?;
         let old=sqlx::query("SELECT revision,kind FROM entities WHERE id=?").bind(&c.id).fetch_optional(&mut **tx).await?;
@@ -185,7 +196,7 @@ impl LocalStore {
         if expected.is_some_and(|r|r!=revision) { return Err(StoreError::LocalEditConflict); }
         if old.as_ref().is_some_and(|r|r.get::<String,_>("kind")!=kind) { return Err(StoreError::InvalidPayload); }
         let heads=sqlx::query("SELECT clock,deleted,payload FROM entity_versions WHERE entity_id=?").bind(&c.id).fetch_all(&mut **tx).await?;
-        // Ordinary edits/imports are not an explicit conflict-resolution intent.
+        // 普通编辑或导入不代表用户明确要解决冲突。
         let differing=heads.first().is_some_and(|first|heads.iter().any(|head|head.get::<bool,_>("deleted")!=first.get::<bool,_>("deleted") || head.get::<Option<String>,_>("payload")!=first.get::<Option<String>,_>("payload")));
         if differing && !resolve { return Err(StoreError::LocalEditConflict); }
         let payload=c.payload.as_ref().map(serde_json::to_string).transpose()?;
@@ -204,10 +215,11 @@ impl LocalStore {
         sqlx::query("INSERT INTO entity_versions(version_id,entity_id,clock,deleted,payload) VALUES(?,?,?,?,?)")
             .bind(format!("{device}:{seq}")).bind(&c.id).bind(serde_json::to_string(&clock)?).bind(c.deleted).bind(payload).execute(&mut **tx).await?;
         replication::seed_fingerprints(tx).await?;
-        sqlx::query("UPDATE metadata SET sequence=?,revision=revision+1,dirty=1 WHERE singleton=1").bind(seq as i64).execute(&mut **tx).await?;
+        sqlx::query("UPDATE metadata SET sequence=?,revision=revision+1 WHERE singleton=1").bind(seq as i64).execute(&mut **tx).await?;
         sqlx::query("INSERT INTO outbox(kind,entity_id,workspace_revision) VALUES('rebuild_reminders',?,?)").bind(&c.id).bind((workspace_revision+1) as i64).execute(&mut **tx).await?;
         Ok(true)
     }
+    // 校验导入草稿并统计变更，保存绑定当前选择和工作区修订的预览。
     pub async fn preview_import(&self,draft:ImportDraft)->Result<ImportPreview> {
         if draft.workspace_id!=self.workspace_id { return Err(StoreError::WorkspaceMismatch); }
         if draft.generation.is_empty()||draft.fingerprint.is_empty() { return Err(StoreError::InvalidPayload); }
@@ -234,6 +246,7 @@ impl LocalStore {
             .bind(&preview.preview_id).bind(preview.workspace_revision as i64).bind(&preview.generation).bind(&preview.fingerprint).bind(&preview.input_hash).bind(encoded).execute(&mut *tx).await?;
         tx.commit().await?; Ok(preview)
     }
+    // 仅提交仍与当前选择及修订匹配的未用预览，并在同一事务中标记已用。
     pub async fn apply_import(&self,preview_id:&str)->Result<Workspace> {
         let _guard=self.gate.lock().await;
         let mut tx=self.pool.begin().await?;
@@ -246,8 +259,8 @@ impl LocalStore {
         sqlx::query("UPDATE import_previews SET consumed=1 WHERE id=?").bind(preview_id).execute(&mut *tx).await?;
         let workspace=self.read(&mut tx).await?; tx.commit().await?; Ok(workspace)
     }
-    /// Revision-bound replacement of this database's business state, never its
-    /// installation identity or other workspaces/files. Missing records are gone.
+    /// 按指定修订替换此数据库的业务状态，不更改安装身份，也不影响
+    /// 其他工作区或文件。替换数据中没有的记录会被移除。
     pub async fn replace_preview(&self,snapshot:&crate::sync::snapshot::SyncSnapshot,revision:u64)->Result<Workspace> {
         snapshot.validate()?;
         let _guard=self.gate.lock().await;
@@ -256,9 +269,9 @@ impl LocalStore {
         if meta.get::<i64,_>("revision") as u64!=revision {return Err(StoreError::PreviewStale);}
         if revision>=MAX_SAFE {return Err(StoreError::SequenceExhausted);}
         let device:String=meta.get("device_id");
-        // Keep entity revisions monotonic even when replacing the same ID.
+        // 即使替换的是同一个 ID，也要保证实体修订号单调递增。
         let revisions:BTreeMap<String,u64>=sqlx::query("SELECT id,revision FROM entities").fetch_all(&mut *tx).await?.into_iter().map(|r|(r.get("id"),r.get::<i64,_>("revision") as u64)).collect();
-        Self::execute_schema(&mut tx,"DELETE FROM notification_receipts; DELETE FROM notification_events; DELETE FROM reminder_jobs; DELETE FROM source_mappings; DELETE FROM import_previews; DELETE FROM import_selection; DELETE FROM outbox; DELETE FROM pending_uploads; DELETE FROM remote_cache; DELETE FROM sync_header; DELETE FROM sync_failure; DELETE FROM legacy_event_versions; DELETE FROM version_fingerprints; DELETE FROM entity_versions; DELETE FROM entities;").await?;
+        Self::execute_schema(&mut tx,"DELETE FROM notification_receipts; DELETE FROM notification_events; DELETE FROM reminder_jobs; DELETE FROM source_mappings; DELETE FROM import_previews; DELETE FROM import_selection; DELETE FROM outbox; DELETE FROM legacy_event_versions; DELETE FROM version_fingerprints; DELETE FROM entity_versions; DELETE FROM entities;").await?;
         let mut observed=0;
         for entity in snapshot.entities() {
             let previous=revisions.get(entity.id.as_str()).copied().unwrap_or(0);
@@ -270,15 +283,15 @@ impl LocalStore {
             }
         }
         replication::seed_fingerprints(&mut tx).await?;
-        let conflicts=snapshot.entities().iter().filter(|e|crate::sync::merge::conflicted(&e.versions)).count();
-        sqlx::query("UPDATE metadata SET revision=revision+1,sequence=MAX(sequence,?),dirty=1 WHERE singleton=1").bind(observed as i64).execute(&mut *tx).await?;
-        // Imported sources must not start syncing against an unrelated local session.
-        sqlx::query("UPDATE integration_settings SET cloud_enabled=0,xxt_enabled=0,generation=generation+1,target=NULL,status='\"off\"',pending_uploads=0,downloaded=0,conflicts=?,last_success_at=NULL WHERE singleton=1").bind(conflicts as i64).execute(&mut *tx).await?;
+        sqlx::query("UPDATE metadata SET revision=revision+1,sequence=MAX(sequence,?) WHERE singleton=1").bind(observed as i64).execute(&mut *tx).await?;
+        // 导入的数据来源不得借用无关的本地会话开始同步。
+        sqlx::query("UPDATE integration_settings SET xxt_enabled=0 WHERE singleton=1").execute(&mut *tx).await?;
         sqlx::query("INSERT INTO outbox(kind,workspace_revision) VALUES('rebuild_reminders',?)").bind((revision+1) as i64).execute(&mut *tx).await?;
         let workspace=self.read(&mut tx).await?;
         tx.commit().await?;
         Ok(workspace)
     }
+    // 按 ID 倒序读取消息中心通知，并根据已读回执标记状态。
     pub async fn list_notification_events(&self)->Result<Vec<crate::notifications::NotificationEvent>> {
         let rows=sqlx::query("SELECT e.id,e.entity_id,e.kind,e.payload,CASE WHEN r.event_id IS NULL THEN 0 ELSE 1 END AS read FROM notification_events e LEFT JOIN notification_receipts r ON r.event_id=e.id AND r.channel='message_center' ORDER BY e.id DESC")
             .fetch_all(&self.pool).await?;
@@ -286,6 +299,7 @@ impl LocalStore {
             id:row.get("id"),entity_id:row.get("entity_id"),kind:row.get("kind"),payload:serde_json::from_str(&row.get::<String,_>("payload"))?,read:row.get::<i64,_>("read")!=0
         })).collect()
     }
+    // 为指定消息写入已读回执，重复标记不会新增记录。
     pub async fn mark_notification_read(&self,event_id:&str)->Result<()> {
         sqlx::query("INSERT OR IGNORE INTO notification_receipts(event_id,channel) VALUES(?, 'message_center')").bind(event_id).execute(&self.pool).await?;
         Ok(())

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // 原生领域与 IPC 数据契约：定义实体种类、因果版本、工作区、提交命令及导入预览。
-// 序列化字段与历史兼容设置在此统一约定，版本载荷保留 JSON 表达以供类型校验。
+// 序列化字段在此统一约定，版本载荷保留 JSON 表达以供类型校验。
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -22,7 +22,7 @@ pub struct Version {
 pub struct Entity { pub id: String, pub kind: EntityKind, pub revision: u64, pub versions: Vec<Version> }
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
-pub struct Settings { pub cloud_enabled: bool, pub xxt_enabled: bool }
+pub struct Settings { pub xxt_enabled: bool }
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Workspace {
@@ -36,7 +36,7 @@ pub struct Command { pub id: String, pub kind: EntityKind, pub deleted: bool, pu
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ImportDraft {
     pub workspace_id: String,
-    /// Changes whenever the user selects another input or connection target.
+    /// 用户每次改选输入来源或连接目标时都会变化。
     pub generation: String,
     pub fingerprint: String,
     pub commands: Vec<Command>,

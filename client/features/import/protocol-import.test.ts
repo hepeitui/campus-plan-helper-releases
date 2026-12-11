@@ -16,8 +16,9 @@ const semester: Semester = {
 }
 const workspace: Workspace = {
   workspaceId: '10000000-0000-4000-8000-000000000002', deviceId: '10000000-0000-4000-8000-000000000003',
-  workspaceRevision: 0, entities: [], settings: { cloudEnabled: false, xxtEnabled: false },
+  workspaceRevision: 0, entities: [], settings: { xxtEnabled: false },
 }
+// 每种协议用例结束后恢复 DOM 替身并清空合成页面。
 afterEach(() => { vi.restoreAllMocks(); document.body.replaceChildren() })
 
 describe('authenticated protocol capture through course preview', () => {
@@ -29,7 +30,7 @@ describe('authenticated protocol capture through course preview', () => {
   ])('$protocol produces dated course previews without manual field mapping', async ({ protocol, data }) => {
     document.body.innerHTML = `<script type="application/json">${JSON.stringify(data)}</script>`
     Object.defineProperty(document, 'readyState', { configurable: true, value: 'complete' })
-    const extracted = new Function('document', 'TextEncoder', `return ${script}`)(document, TextEncoder)
+    const extracted = new Function('document', 'TextEncoder', `return (${script}\n)`)(document, TextEncoder)
     expect(extracted.protocol).toBe(protocol)
     const table = readSchoolTable({ status: 'manual_mapping_required', origin: 'https://jw.example.edu.cn', ...extracted })
     const preview = await buildImportPreview(table, {}, semester, workspace, { sourceKey: '协议合成课表' })

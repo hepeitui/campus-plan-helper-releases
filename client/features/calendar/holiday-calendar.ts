@@ -4,6 +4,7 @@ import type { EventInput } from '@fullcalendar/core'
 import type { Holiday } from '../sync/holidays'
 import { ObservanceItem } from '../../shared/domain/planning'
 
+// 取出范围内的节日生成日历条目，使其在同日事件中优先排列。
 export function holidayCalendarEvents(holidays: readonly Holiday[], range: { start: string; end: string }): EventInput[] {
   const seen = new Set<string>()
   return holidays.flatMap(holiday => {

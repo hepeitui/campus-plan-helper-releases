@@ -11,24 +11,29 @@ export type SchoolProtocol = 'urp' | 'zhengfang' | 'qiangzhi' | 'kingosoft'
 export const protocolLabels: Record<SchoolProtocol, string> = { urp: 'URP', zhengfang: '正方', qiangzhi: '强智', kingosoft: 'Kingosoft（青果）' }
 const headers = ['课程名', '星期', '开始节次', '结束节次', '周次', '教师', '地点']
 type RecordValue = Record<string, unknown>
+// 确认教务协议中的记录是对象，而不是数组或空值。
 function object(value: unknown): RecordValue {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error(t('import.system.record-object'))
   return value as RecordValue
 }
+// 读取指定字段的记录数组，并限制其条目数。
 function list(value: unknown, field: string): unknown[] {
   if (!Array.isArray(value) || value.length > 10000) throw new Error(t('import.system.bounded-array', { field }))
   return value
 }
+// 将协议字段中的数字或文本转为去除首尾空白的字符串，空值视为缺省。
 function str(value: unknown): string {
   if (value === undefined || value === null) return ''
   if (typeof value !== 'string' && typeof value !== 'number') throw new Error(t('import.system.text-or-number'))
   return String(value).trim()
 }
+// 将纯数字字段解析为正整数，并核对协议允许的上限。
 function integer(value: unknown, limit = 60): number {
   const text = str(value)
   if (!/^\d+$/.test(text) || Number(text) < 1 || Number(text) > limit) throw new Error(t('import.system.out-of-range'))
   return Number(text)
 }
+// 把分隔的节次、起止范围或紧凑编码转为连续节次区间。
 function sections(value: unknown): Array<[number, number]> {
   const text = str(value).replace(/节$/, '').trim()
   return text.split(/[,，;；]/).map(part => {
@@ -45,7 +50,9 @@ function sections(value: unknown): Array<[number, number]> {
     return [start, end] as [number, number]
   })
 }
+// 把教务周次表达式规范化为逗号分隔的周序号。
 function weeks(value: unknown): string { return parseWeeks(str(value).replace(/^\{(.*)\}$/, '$1')).join(',') }
+// 将 URP 位图转换为从 1 开始的上课周序号，拒绝空排课。
 function bitmap(value: unknown): string {
   const bits = str(value)
   if (!/^[01]{1,60}$/.test(bits)) throw new Error(t('import.system.urp-bitmap'))
@@ -53,6 +60,7 @@ function bitmap(value: unknown): string {
   if (!result.length) throw new Error(t('import.system.empty-bitmap'))
   return result.join(',')
 }
+// 根据已知数据结构识别教务协议，无法识别时不猜测。
 export function detectSchoolProtocol(data: unknown): SchoolProtocol | undefined {
   if (Array.isArray(data)) return data.some(v => v && typeof v === 'object' && Object.keys(v).some(k => /^week[1-7]$/.test(k))) ? 'kingosoft' : undefined
   if (!data || typeof data !== 'object') return undefined
@@ -63,14 +71,17 @@ export function detectSchoolProtocol(data: unknown): SchoolProtocol | undefined 
   if ('weeks' in root || (Array.isArray(root.data) && root.data.some(v => v && typeof v === 'object' && 'courses' in v))) return 'qiangzhi'
   return undefined
 }
-/** Exact observed roots only: arbitrary script evaluation and recursive field guessing are forbidden. */
+/** 只接受已观察到的确切根结构：不执行任意脚本，也不递归猜测字段。 */
+// 用所选或识别出的协议解析完整课表，任一记录非法时不返回部分课程。
 export function normalizeSchoolProtocol(data: unknown, selected?: SchoolProtocol): ImportTable {
   const detected = detectSchoolProtocol(data), protocol = selected ?? detected
   const rows: string[][] = []
+  // 构造带有统一表头和协议类型标签的导入表。
   const result = (): ImportTable => ({ headers: [...headers], rows, errors: [], detectedType: protocol ? protocolLabels[protocol] : t('import.unknown-json') })
   try {
     if (!protocol) throw new Error(t('import.system.unrecognized-json'))
     if (detected && selected && detected !== selected) throw new Error(t('import.system.protocol-mismatch'))
+    // 校验课程名和星期，再为每段节次追加一行，并限制总行数。
     const add = (name: unknown, day: unknown, nodes: Array<[number, number]>, week: string, teacher: unknown, room: unknown) => {
       const title = str(name)
       if (!title) throw new Error(t('import.errors.name-required'))
@@ -135,7 +146,7 @@ export function normalizeSchoolProtocol(data: unknown, selected?: SchoolProtocol
       }
     }
     if (!rows.length) throw new Error(t('import.system.no-courses'))
-    // Repeated mobile responses must not create duplicate import rows.
+    // 移动端重复返回相同数据时，不应生成重复的导入行。
     const unique = new Map(rows.map(row => [JSON.stringify(row), row]))
     return { ...result(), rows: [...unique.values()] }
   } catch (cause) {

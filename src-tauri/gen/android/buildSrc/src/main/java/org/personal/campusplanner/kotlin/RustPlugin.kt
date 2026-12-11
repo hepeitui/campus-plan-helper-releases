@@ -16,6 +16,7 @@ open class Config {
 open class RustPlugin : Plugin<Project> {
     private lateinit var config: Config
 
+    // 注册 Rust 工程配置和 ABI 变体，并把打包任务连接到匹配的原生构建任务。
     override fun apply(project: Project) = with(project) {
         config = extensions.create("rust", Config::class.java)
 
@@ -48,6 +49,7 @@ open class RustPlugin : Plugin<Project> {
             }
         }
 
+        // 等 Android 变体任务创建后，再为各构建模式和架构建立依赖。
         afterEvaluate {
             for (profile in listOf("debug", "release")) {
                 val profileCapitalized = profile.replaceFirstChar { it.uppercase() }

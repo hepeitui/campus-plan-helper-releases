@@ -11,7 +11,7 @@ src-tauri/gen/schemas/
 *.db-*
 /data/
 
-# Private instructions and records stay outside the source package.
+# 私有说明与记录不纳入源码包。
 /AGENTS.md
 /.local-notes/
 /.taste-skill/
@@ -26,19 +26,19 @@ src-tauri/gen/schemas/
 *.jsonl
 *.cplbackup
 
-# Python caches and generated Tauri Android dependencies.
+# Python 缓存及 Tauri 生成的 Android 依赖。
 __pycache__/
 *.py[cod]
 .tauri/
 /.cache/school-adapter-update/
 
-# Local environment secrets; keep shareable examples.
+# 忽略本地环境中的机密配置，保留可分享的示例。
 .env
 .env.*
 !.env.example
 !.env.*.example
 
-# Android / Gradle generated files (keep native project sources).
+# Android / Gradle 生成文件；保留原生工程源码。
 .gradle/
 .kotlin/
 .cxx/
@@ -47,7 +47,7 @@ build/
 local.properties
 captures/
 
-# Android signing credentials and private signing keys.
+# Android 签名凭据与签名私钥。
 *.jks
 *.keystore
 *.p12

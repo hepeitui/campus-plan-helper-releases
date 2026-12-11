@@ -5,11 +5,16 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createApp, nextTick, ref, type App } from 'vue'
 import XxtSourceActions from './XxtSourceActions.vue'
 import type { Entity } from '../../shared/domain/contracts'
+// 提前创建登录、导入、自动化及事件监听的测试替身。
 const mocks = vi.hoisted(() => ({ available: true, cancel: vi.fn(), apply: vi.fn(), preview: vi.fn(), connect: vi.fn(), status: vi.fn(), configure: vi.fn(), disconnect: vi.fn(), adopt: vi.fn(), listen: vi.fn(), automation: vi.fn(), configureAutomation: vi.fn(), permission: vi.fn(), settings: vi.fn(), launch: vi.fn() }))
 const currentWorkspace = ref<{ workspaceId: string; workspaceRevision: number; entities?: Entity[] }>({ workspaceId: 'workspace', workspaceRevision: 1 })
+// 替换工作区模块；其获取函数返回可切换的测试工作区及采纳替身。
 vi.mock('../../shared/state/workspace', () => ({ useWorkspace: () => ({ workspace: currentWorkspace, adopt: mocks.adopt }) }))
+// 让原生事件模块使用可由各用例控制的监听替身。
 vi.mock('@tauri-apps/api/event', () => ({ listen: mocks.listen }))
+// 用测试替身接管学习通原生命令，避免用例访问实际设备和账户。
 vi.mock('./xxt-native', () => ({
+  // 读取用例配置的原生能力标记，以切换浏览器与原生界面。
   xxtNativeAvailable: () => mocks.available, cancelXxtLogin: mocks.cancel,
   xxtSyncStatus: mocks.status, connectXxtSync: mocks.connect, previewXxtSync: mocks.preview,
   applyXxtSync: mocks.apply, configureXxtSync: mocks.configure, disconnectXxtSync: mocks.disconnect,
@@ -21,11 +26,17 @@ const disconnected = { connected: false, remembered: false, credentialsSaved: fa
 const connected = { ...disconnected, connected: true, accountLabel: '同学' }
 const saved = { ...connected, categories: ['assignments'], lastSuccess: '2026-11-21T09:00:00Z' }
 const localAutomation = { settings: { backgroundEnabled: false, systemNotificationsEnabled: false, exactRemindersEnabled: false }, backgroundState: 'disabled', notificationPermission: 'denied', exactAlarmPermission: 'unknown', launchAtLogin: false, lastRunAt: null, nextRunAt: null, lastError: null }
+// 推进多轮微任务，等待学习通状态请求和组件更新。
 async function settle() { for (let i = 0; i < 16; i++) await Promise.resolve(); await nextTick() }
+// 在指定挂载节点中按可见文案片段查找按钮。
 function button(host: HTMLElement, text: string) { return Array.from(host.querySelectorAll('button')).find(value => value.textContent?.includes(text))! }
+// 确认目标按钮可点击，再触发操作并等待反馈渲染。
 async function click(host: HTMLElement, text: string) { const value = button(host, text); expect(value.disabled).toBe(false); value.click(); await settle() }
+// 按设置标签点击真实的复选框，再等待相应状态变化。
 async function check(host: HTMLElement, text: string) { const label = Array.from(host.querySelectorAll('label')).find(value => value.textContent?.includes(text))!; (label.querySelector('input') as HTMLInputElement).click(); await settle() }
+// 生成含指定修订的任务版本，可用删除标记表示已移除的任务。
 function task(id: string, revision = 1, deleted = false): Entity { return { id, kind: 'task', revision, versions: [{ versionId: `${id}-${revision}`, clock: {}, deleted, payload: deleted ? null : { title: id } }] } }
+// 向登录表单填入测试账户与密码，并派发用户输入事件。
 async function credentials(host: HTMLElement) {
   for (const [name, value] of [['account', 'test-account'], ['password', 'test-secret']]) {
     const input = host.querySelector(`input[name="${name}"]`) as HTMLInputElement
@@ -33,11 +44,14 @@ async function credentials(host: HTMLElement) {
   }
   await nextTick()
 }
+// 填入测试凭据并提交登录，作为读取等后续操作的前置步骤。
 async function login(host: HTMLElement) { await credentials(host); await click(host, '登录并连接') }
+// 挂载独立的来源设置界面，并允许用例监听导入结果。
 async function mount(imported = vi.fn()) {
   const host = document.createElement('div'); document.body.append(host)
   app = createApp(XxtSourceActions, { onImported: imported }); app.mount(host); await settle(); return host
 }
+// 每个用例从空工作区和未连接状态开始，并预置可覆盖的原生响应。
 beforeEach(() => {
   currentWorkspace.value = { workspaceId: 'workspace', workspaceRevision: 1, entities: [] }
   mocks.listen.mockResolvedValue(() => {})
@@ -45,11 +59,13 @@ beforeEach(() => {
   mocks.status.mockResolvedValue(disconnected); mocks.connect.mockResolvedValue(connected)
   mocks.automation.mockResolvedValue(localAutomation)
   mocks.cancel.mockResolvedValue(undefined)
+  // 模拟原生端返回已合并本次修改的设备自动化设置。
   mocks.configureAutomation.mockImplementation(async patch => ({ ...localAutomation, settings: { ...localAutomation.settings, ...patch } }))
   mocks.permission.mockResolvedValue({ ...localAutomation, notificationPermission: 'granted' })
   mocks.preview.mockResolvedValue({ preview: { previewId: 'preview', added: 1, updated: 0, deleted: 0 }, items: [{ id: 'a', title: '第一章习题', notes: '高等数学', due: '2026-11-22T18:30:00+08:00', category: 'assignments', url: 'https://mooc1.chaoxing.com/work' }] })
   mocks.apply.mockResolvedValue({ workspace: { workspaceId: 'workspace', workspaceRevision: 2, entities: [task('a')] }, status: saved })
 })
+// 卸载本次界面并清空页面和模拟调用，隔离各用例。
 afterEach(() => { app?.unmount(); document.body.innerHTML = ''; vi.resetAllMocks() })
 it.each([false, true])('joins in one click and reports only persisted task additions (failure=%s)', async failure => {
   if (failure) mocks.apply.mockRejectedValue(new Error('PREVIEW_STALE'))
@@ -320,7 +336,7 @@ it('distinguishes an old cookie-only grant from saved renewal credentials', asyn
 })
 
 it.each(['click', 'submit'])('logs in once with silent autofill via %s and blocks duplicate submission', async method => {
-  // The app targets ES2022, before Promise.withResolvers.
+  // 应用的目标版本是 ES2022，当时还没有 Promise.withResolvers。
   let reject!: (error: Error) => void
   mocks.connect.mockReturnValue(new Promise((_resolve, fail) => { reject = fail }))
   const host = await mount()
@@ -419,7 +435,7 @@ it('keeps an existing connection when cancelling re-login and ignores its late r
 })
 
 it('shows pending reads and timeout errors beside the read action without undoing login success', async () => {
-  // ES2022 target does not provide Promise.withResolvers.
+  // 目标版本 ES2022 不支持 Promise.withResolvers。
   let reject!: (error: Error) => void
   mocks.preview.mockReturnValueOnce(new Promise((_resolve, fail) => { reject = fail }))
   const imported = vi.fn()
@@ -524,7 +540,7 @@ it.each([
   [true, 'failure'], [false, 'failure'],
   [true, 'cancel'], [false, 'cancel'],
 ] as const)('retains silent autofill only as requested through %s/%s and subsequent refresh', async (remember, outcome) => {
-  // ES2022 does not provide Promise.withResolvers.
+  // ES2022 不支持 Promise.withResolvers。
   let finish!: (value: unknown) => void
   let reject!: (reason: Error) => void
   mocks.connect.mockReturnValueOnce(new Promise((resolve, fail) => { finish = resolve; reject = fail }))

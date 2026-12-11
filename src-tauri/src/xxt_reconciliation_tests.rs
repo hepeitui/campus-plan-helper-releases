@@ -5,9 +5,11 @@ use super::*;
 use crate::{model::{ImportDraft, Settings, Version}, xxt_client::XxtRecord, xxt_sync::map_records};
 use serde_json::json;
 
+// 创建没有实体或同步设置的内存测试工作区。
 fn empty() -> Workspace {
-    Workspace { workspace_id: "test".into(), workspace_revision: 0, device_id: "device".into(), entities: vec![], settings: Settings { cloud_enabled: false, xxt_enabled: false } }
+    Workspace { workspace_id: "test".into(), workspace_revision: 0, device_id: "device".into(), entities: vec![], settings: Settings { xxt_enabled: false } }
 }
+// 构造同一账号下作业、考试和通知各一条的合成快照。
 fn snapshot() -> XxtSnapshot {
     XxtSnapshot { account_key: "account-one".into(), account_label: "Student".into(), records: ["assignments", "exams", "notices"].into_iter().map(|category| XxtRecord {
         id: "course:item:7".into(), category: category.into(), title: "Remote title".into(), notes: "Remote notes".into(),
@@ -15,7 +17,9 @@ fn snapshot() -> XxtSnapshot {
         url: "https://mooc1.chaoxing.com/work".into(), completed: false, source_completed: Some(false), source_closed: false,
     }).collect() }
 }
+// 列出测试中可以标记为完整读取的三个分类。
 fn scopes() -> Vec<String> { vec!["assignments".into(), "exams".into(), "notices".into()] }
+// 将导入命令应用到测试工作区内存，替换对应实体版本或插入新实体。
 fn apply_memory(workspace: &mut Workspace, commands: Vec<Command>) {
     for command in commands {
         let version = Version { version_id: "version".into(), clock: Default::default(), deleted: command.deleted, payload: command.payload };
@@ -23,6 +27,7 @@ fn apply_memory(workspace: &mut Workspace, commands: Vec<Command>) {
         else { workspace.entities.push(Entity { id: command.id, kind: command.kind, revision: 1, versions: vec![version] }); }
     }
 }
+// 将给定快照映射并导入空工作区，为缺失对账准备已有绑定和任务。
 fn seeded(remote: &XxtSnapshot) -> Workspace {
     let mut workspace = empty();
     let commands = map_records(&workspace, remote);
@@ -30,6 +35,7 @@ fn seeded(remote: &XxtSnapshot) -> Workspace {
     workspace
 }
 
+// 验证完整空快照只将任务标为完成并记录来源缺失，保留本地编辑，且记录回归也不会重新打开任务。
 #[test]
 fn complete_empty_read_retires_all_categories_preserving_local_data_and_baseline() {
     let mut remote = snapshot();
@@ -56,13 +62,14 @@ fn complete_empty_read_retires_all_categories_preserving_local_data_and_baseline
     apply_memory(&mut workspace, commands);
     assert_eq!(reconcile_missing(&workspace, &remote, &scopes(), &mut vec![]), 0);
     assert_eq!(workspace.entities.iter().filter(|entity| entity.kind == EntityKind::SourceBinding).collect::<Vec<_>>(), before.entities.iter().filter(|entity| entity.kind == EntityKind::SourceBinding).collect::<Vec<_>>());
-    // A reappearing, still-unsubmitted platform item must not reopen local done.
+    // 平台记录再次出现但仍未提交时，不能把本地已完成的任务改回待办。
     let returning = map_records(&workspace, &snapshot());
     for command in &returning { if command.kind == EntityKind::Task { assert_eq!(command.payload.as_ref().unwrap()["status"], "done"); } }
     apply_memory(&mut workspace, returning);
     assert!(workspace.entities.iter().filter(|entity| entity.kind == EntityKind::Task).all(|entity| entity.versions[0].payload.as_ref().unwrap()["status"] == "done"));
 }
 
+// 验证原始快照中的旧记录或无日期记录仍算存在，缺失对账只处理同账号的明确指定分类。
 #[test]
 fn raw_old_and_undated_records_are_present_and_categories_are_explicit() {
     let mut remote = snapshot(); let workspace = seeded(&remote);
@@ -81,6 +88,7 @@ fn raw_old_and_undated_records_are_present_and_categories_are_explicit() {
     assert_eq!(reconcile_missing(&workspace, &remote, &scopes(), &mut vec![]), 0);
 }
 
+// 验证来源无法确认、数据无效、版本冲突或已经删除时，不生成任务变更。
 #[test]
 fn invalid_provenance_conflicts_tombstones_and_manual_tasks_are_untouched() {
     let mut remote = snapshot(); remote.records.truncate(1);
@@ -120,6 +128,7 @@ fn invalid_provenance_conflicts_tombstones_and_manual_tasks_are_untouched() {
     }
 }
 
+// 验证保存来源缺失导致的完成状态后，常规提醒对账会取消待发提醒。
 #[tokio::test]
 async fn saved_missing_completion_cancels_pending_reminders_via_normal_reconciliation() {
     use crate::local_store::{Identity, LocalStore};

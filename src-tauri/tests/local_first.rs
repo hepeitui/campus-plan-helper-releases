@@ -5,17 +5,21 @@ use campus_planner_lib::{local_store::{Identity, LocalStore, StoreError}, model:
 use serde_json::json;
 use uuid::Uuid;
 
+// 生成可供临时本地数据库首次打开和重开的测试设备身份。
 fn identity()->Identity { Identity {device_id:Uuid::new_v4().to_string(),secure_binding:Uuid::new_v4().to_string()} }
+// 用指定编号和标题构造带固定截止时间的待办写入命令。
 fn task(id:&str,title:&str)->Command { Command {id:id.into(),kind:EntityKind::Task,deleted:false,payload:Some(json!({"id":id,"title":title,"status":"todo","due":"2026-11-21T10:00:00+08:00"}))} }
+// 为指定工作区和预览代次组装一批模拟 CSV 导入命令。
 fn draft(workspace:&str,commands:Vec<Command>,generation:&str)->ImportDraft {
     ImportDraft {workspace_id:workspace.into(),generation:generation.into(),fingerprint:"file:local.csv".into(),commands}
 }
+// 验证离线编辑重开后仍保存，且基于旧修订的编辑会被拒绝。
 #[tokio::test]
 async fn offline_edits_survive_restart_and_preserve_optimistic_drafts() {
     let root=tempfile::tempdir().unwrap(); let workspace=Uuid::new_v4().to_string(); let identity=identity();
     let store=LocalStore::open(root.path(),&workspace,identity.clone()).await.unwrap();
     let initial=store.load_workspace(&workspace).await.unwrap();
-    assert!(!initial.settings.cloud_enabled && !initial.settings.xxt_enabled);
+    assert!(!initial.settings.xxt_enabled);
     let created=store.commit(task("lab","CS144 Lab1"),0).await.unwrap();
     let edited=store.commit(task("lab","CS144 Lab1 revised"),1).await.unwrap();
     assert!(matches!(store.commit(task("lab","outdated draft"),1).await,Err(StoreError::LocalEditConflict)));
@@ -29,10 +33,12 @@ async fn offline_edits_survive_restart_and_preserve_optimistic_drafts() {
     let done=store.commit(completed,2).await.unwrap();
     assert_eq!(done.entities.iter().find(|e|e.id=="lab").unwrap().versions[0].payload.as_ref().unwrap()["status"],"done");
 }
+// 验证带可选时间边界的任务能原样重开，非法日期或时间不会改变已保存数据。
 #[tokio::test]
 async fn schedules_preserve_optional_boundaries_and_reject_invalid_dates_without_mutation() {
     let root=tempfile::tempdir().unwrap(); let workspace=Uuid::new_v4().to_string(); let identity=identity();
     let store=LocalStore::open(root.path(),&workspace,identity.clone()).await.unwrap();
+    // 把旧事件样例转为任务载荷，以同一格式提交数据和比较重开结果。
     let canonical=|mut payload:serde_json::Value| {
         let object=payload.as_object_mut().unwrap();
         if let Some(end)=object.remove("end") {object.insert("due".into(),end);}
@@ -74,31 +80,36 @@ async fn schedules_preserve_optional_boundaries_and_reject_invalid_dates_without
     assert_eq!(store.load_workspace(&workspace).await.unwrap(),saved);
 }
 
+// 验证旧事件的明文包迁移保留载荷和墓碑，并按当前格式重导出。
 #[tokio::test]
-async fn legacy_snapshot_migration_is_idempotent_and_cannot_revive_a_deleted_schedule() {
-    use campus_planner_lib::sync::snapshot::SyncSnapshot;
+async fn legacy_plaintext_events_restore_as_tasks_with_tombstones() {
+    use campus_planner_lib::{backup::{format,restore},sync::snapshot::SyncSnapshot};
     let root=tempfile::tempdir().unwrap(); let workspace=Uuid::new_v4().to_string();
     let store=LocalStore::open(root.path(),&workspace,identity()).await.unwrap();
     let device=Uuid::new_v4().to_string();
-    let legacy=|sequence:u64,deleted:bool| -> SyncSnapshot {
-        serde_json::from_value(json!({"format":1,"workspaceId":workspace,"entities":[{
-            "id":"old","kind":"event","versions":[{"versionId":format!("{device}:{sequence}"),
-            "clock":{(device.clone()):sequence},"deleted":deleted,
-            "payload":if deleted {serde_json::Value::Null} else {json!({"title":"旧日程","date":"2026-01-31","location":"旧地点","notes":"原备注","reminders":[{"minutesBefore":30}]})}}]}]})).unwrap()
-    };
-    let active=legacy(1,false);
-    let first=store.merge_snapshots(&[active.clone()]).await.unwrap();
-    assert_eq!(first.entities[0].kind,EntityKind::Task);
-    assert_eq!(first,store.merge_snapshots(&[active.clone()]).await.unwrap());
-    let deleted=store.merge_snapshots(&[legacy(2,true)]).await.unwrap();
-    assert!(deleted.entities[0].versions[0].deleted);
-    assert_eq!(deleted,store.merge_snapshots(&[active]).await.unwrap());
-    let resurrect=store.commit(Command{id:"old".into(),kind:EntityKind::Task,deleted:false,payload:Some(json!({"title":"Explicit restoration","status":"todo"}))},deleted.entities[0].revision).await.unwrap();
-    let deleted=store.commit(Command{id:"old".into(),kind:EntityKind::Task,deleted:true,payload:None},resurrect.entities[0].revision).await.unwrap();
-    assert_eq!(deleted,store.merge_snapshots(&[legacy(1,false)]).await.unwrap());
-    assert_eq!(serde_json::to_value(SyncSnapshot::from_workspace(&deleted).unwrap()).unwrap()["format"],4);
+    let bytes=serde_json::to_vec(&json!({"format":1,"snapshot":{"format":1,"workspaceId":workspace,"entities":[
+        {"id":"old","kind":"event","versions":[{"versionId":format!("{device}:1"),"clock":{(device.clone()):1},"deleted":false,
+            "payload":{"title":"旧日程","end":"2026-01-31T11:30:00+08:00","location":"旧地点","eventType":"exam","notes":"原备注","reminders":[{"minutesBefore":30}]}}]},
+        {"id":"removed","kind":"event","versions":[{"versionId":format!("{device}:2"),"clock":{(device.clone()):2},"deleted":true,"payload":null}]}
+    ]}})).unwrap();
+    let restored=restore::apply(&store,format::decode_transfer(&bytes).unwrap(),0).await.unwrap();
+    let old=restored.entities.iter().find(|e|e.id=="old").unwrap();
+    assert_eq!(old.kind,EntityKind::Task);
+    let payload=old.versions[0].payload.as_ref().unwrap();
+    assert_eq!(payload["due"],"2026-01-31T11:30:00+08:00");
+    assert_eq!(payload["legacyEventType"],"exam");
+    assert_eq!(payload["notes"],"原备注");
+    let removed=restored.entities.iter().find(|e|e.id=="removed").unwrap();
+    assert_eq!(removed.kind,EntityKind::Task);
+    assert!(removed.versions[0].deleted);
+    assert_eq!(removed.versions[0].clock[&device],2);
+    let exported=format::encode_transfer(&SyncSnapshot::from_workspace(&restored).unwrap()).unwrap();
+    let reopened=format::decode_transfer(&exported).unwrap();
+    assert_eq!(serde_json::to_value(&reopened.snapshot).unwrap()["format"],4);
+    assert_eq!(reopened.snapshot.entities().iter().find(|e|e.id=="removed").unwrap().versions,removed.versions);
 }
 
+// 验证 SQLite 第 3 版迁移保留设备身份、并发版本和旧版本指纹。
 #[tokio::test]
 async fn sqlite_v3_migration_preserves_conflict_heads_identity_and_history() {
     use sqlx::{Connection,Row};
@@ -115,6 +126,7 @@ async fn sqlite_v3_migration_preserves_conflict_heads_identity_and_history() {
             .bind(if deleted {None} else {Some(json!({"title":"冲突日程","date":"2026-02-01","location":"A","eventType":"personal"}).to_string())})
             .execute(&mut db).await.unwrap();
     }
+    sqlx::query("ALTER TABLE metadata ADD COLUMN dirty INTEGER NOT NULL DEFAULT 0").execute(&mut db).await.unwrap();
     sqlx::query("PRAGMA user_version=3").execute(&mut db).await.unwrap();
     db.close().await.unwrap();
     let store=LocalStore::open(root.path(),&workspace,identity.clone()).await.unwrap();
@@ -133,6 +145,7 @@ async fn sqlite_v3_migration_preserves_conflict_heads_identity_and_history() {
     assert_eq!(row.get::<i64,_>("n"),2);
 }
 
+// 验证重复任务必须有有效日期锚点、合法间隔和正确的单次完成状态。
 #[tokio::test]
 async fn task_recurrence_validates_anchors_bounds_and_occurrence_states() {
     let root=tempfile::tempdir().unwrap(); let workspace=Uuid::new_v4().to_string();
@@ -152,6 +165,7 @@ async fn task_recurrence_validates_anchors_bounds_and_occurrence_states() {
     assert!(matches!(store.commit(Command{id:"legacy".into(),kind:EntityKind::Event,deleted:true,payload:None},0).await,Err(StoreError::InvalidPayload)));
 }
 
+// 验证导入预览只可应用一次，后续编辑或改选会使它失效，非法批次则不会留下部分记录。
 #[tokio::test]
 async fn previews_are_immutable_transactional_and_invalidated_by_edits_or_selection() {
     let root=tempfile::tempdir().unwrap(); let workspace=Uuid::new_v4().to_string();
@@ -172,6 +186,7 @@ async fn previews_are_immutable_transactional_and_invalidated_by_edits_or_select
     assert!(matches!(store.preview_import(draft(&workspace,vec![task("new","Must not be saved"),invalid],"fifth")).await,Err(StoreError::InvalidPayload)));
     assert_eq!(store.load_workspace(&workspace).await.unwrap(),applied);
 }
+// 验证设备安全绑定不符时不能打开旧身份，新安装能保留业务数据但以独立设备写入。
 #[tokio::test]
 async fn secure_identity_is_required_and_a_new_install_never_clones_the_old_writer() {
     let root=tempfile::tempdir().unwrap(); let workspace=Uuid::new_v4().to_string(); let old=identity();
@@ -187,6 +202,7 @@ async fn secure_identity_is_required_and_a_new_install_never_clones_the_old_writ
     assert!(version.clock.contains_key(&old.device_id)); assert!(version.clock.contains_key(&new.device_id));
 }
 
+// 验证课程按有效学期的周数和节次校验，缺失或删除学期不应连带移除课程。
 #[tokio::test]
 async fn courses_validate_against_the_effective_semester_and_keep_orphans() {
     let root=tempfile::tempdir().unwrap(); let workspace=Uuid::new_v4().to_string();
@@ -227,6 +243,7 @@ async fn courses_validate_against_the_effective_semester_and_keep_orphans() {
     assert_eq!(reopened.load_workspace(&workspace).await.unwrap(),final_state);
 }
 
+// 验证课程补课或调课记录即使缺少原课程，也必须使用真实日期和递增的起止时间。
 #[tokio::test]
 async fn course_exceptions_require_real_dates_and_increasing_times_without_a_parent() {
     let root=tempfile::tempdir().unwrap(); let workspace=Uuid::new_v4().to_string();
@@ -246,10 +263,12 @@ async fn course_exceptions_require_real_dates_and_increasing_times_without_a_par
     assert_eq!(saved.entities.len(),1);
 }
 
+// 把给定载荷包装成独立日程写入命令，便于测试同一日程的校验规则。
 fn schedule(payload:serde_json::Value)->Command {
     Command {id:"personal-schedule".into(),kind:EntityKind::Schedule,deleted:false,payload:Some(payload)}
 }
 
+// 验证独立日程只接受合法时间、提醒和规定字段，拒绝编辑时保留上次保存结果。
 #[tokio::test]
 async fn personal_schedule_validates_closed_payload_without_mutating_on_failure() {
     let root=tempfile::tempdir().unwrap(); let workspace=Uuid::new_v4().to_string();
@@ -291,8 +310,9 @@ async fn personal_schedule_validates_closed_payload_without_mutating_on_failure(
     store.commit(old_task,0).await.unwrap();
 }
 
+// 验证旧版数据库升级后保留任务和身份，支持日程重开，并拒绝高于当前版本的库。
 #[tokio::test]
-async fn schema_v6_gate_preserves_v4_tasks_identity_and_schedule_on_reopen() {
+async fn schema_v7_gate_preserves_v4_tasks_identity_and_schedule_on_reopen() {
     use sqlx::Connection;
     let root=tempfile::tempdir().unwrap(); let workspace=Uuid::new_v4().to_string(); let identity=identity();
     let path=root.path().join("workspaces").join(&workspace).join("planner.sqlite3");
@@ -300,7 +320,7 @@ async fn schema_v6_gate_preserves_v4_tasks_identity_and_schedule_on_reopen() {
     let before=store.commit(task("existing-task","Keep task"),0).await.unwrap();
     store.close().await;
     let mut db=sqlx::SqliteConnection::connect_with(&sqlx::sqlite::SqliteConnectOptions::new().filename(&path)).await.unwrap();
-    assert_eq!(sqlx::query_scalar::<_,i64>("PRAGMA user_version").fetch_one(&mut db).await.unwrap(),6);
+    sqlx::query("ALTER TABLE metadata ADD COLUMN dirty INTEGER NOT NULL DEFAULT 0").execute(&mut db).await.unwrap();
     sqlx::query("PRAGMA user_version=4").execute(&mut db).await.unwrap();
     db.close().await.unwrap();
     let store=LocalStore::open(root.path(),&workspace,identity.clone()).await.unwrap();
@@ -312,12 +332,82 @@ async fn schema_v6_gate_preserves_v4_tasks_identity_and_schedule_on_reopen() {
     assert_eq!(store.load_workspace(&workspace).await.unwrap(),saved);
     store.close().await;
     let mut db=sqlx::SqliteConnection::connect_with(&sqlx::sqlite::SqliteConnectOptions::new().filename(&path)).await.unwrap();
-    assert_eq!(sqlx::query_scalar::<_,i64>("PRAGMA user_version").fetch_one(&mut db).await.unwrap(),6);
-    sqlx::query("PRAGMA user_version=7").execute(&mut db).await.unwrap();
+    assert_eq!(sqlx::query_scalar::<_,i64>("PRAGMA user_version").fetch_one(&mut db).await.unwrap(),7);
+    sqlx::query("PRAGMA user_version=8").execute(&mut db).await.unwrap();
     db.close().await.unwrap();
     assert!(matches!(LocalStore::open(root.path(),&workspace,identity).await,Err(StoreError::InvalidPayload)));
 }
 
+// 验证第 6 版云端配置和缓存被清除，失败的升级不会写入部分变更。
+#[tokio::test]
+async fn schema_v7_retires_cloud_state_without_changing_local_workspace() {
+    use sqlx::{Connection,Executor};
+    let root=tempfile::tempdir().unwrap();
+    let workspace=Uuid::new_v4().to_string();
+    let identity=identity();
+    let options=sqlx::sqlite::SqliteConnectOptions::new().filename(root.path().join("workspaces").join(&workspace).join("planner.sqlite3"));
+    let store=LocalStore::open(root.path(),&workspace,identity.clone()).await.unwrap();
+    store.commit(task("local","Keep task"),0).await.unwrap();
+    store.commit(task("removed","Deleted task"),0).await.unwrap();
+    let mut expected=store.commit(Command{id:"removed".into(),kind:EntityKind::Task,deleted:true,payload:None},1).await.unwrap();
+    expected.settings.xxt_enabled=true;
+    store.close().await;
+
+    let mut db=sqlx::SqliteConnection::connect_with(&options).await.unwrap();
+    db.execute(r#"
+        ALTER TABLE metadata ADD COLUMN dirty INTEGER NOT NULL DEFAULT 1;
+        ALTER TABLE integration_settings ADD COLUMN cloud_enabled INTEGER NOT NULL DEFAULT 1 CHECK(cloud_enabled IN(0,1));
+        ALTER TABLE integration_settings ADD COLUMN generation INTEGER NOT NULL DEFAULT 3;
+        ALTER TABLE integration_settings ADD COLUMN target TEXT;
+        ALTER TABLE integration_settings ADD COLUMN status TEXT NOT NULL DEFAULT '"off"';
+        ALTER TABLE integration_settings ADD COLUMN pending_uploads INTEGER NOT NULL DEFAULT 1;
+        ALTER TABLE integration_settings ADD COLUMN downloaded INTEGER NOT NULL DEFAULT 2;
+        ALTER TABLE integration_settings ADD COLUMN conflicts INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE integration_settings ADD COLUMN last_success_at TEXT;
+        UPDATE integration_settings SET xxt_enabled=1,target='synthetic target';
+        UPDATE metadata SET sequence=100;
+        CREATE TABLE pending_uploads(id TEXT PRIMARY KEY,binding_generation INTEGER NOT NULL,workspace_revision INTEGER NOT NULL,bytes BLOB NOT NULL);
+        INSERT INTO pending_uploads VALUES('test',3,3,X'01');
+        CREATE TABLE remote_cache(path TEXT PRIMARY KEY,etag TEXT);
+        INSERT INTO remote_cache VALUES('test','test');
+        CREATE TABLE sync_header(singleton INTEGER PRIMARY KEY CHECK(singleton=1),generation INTEGER NOT NULL,bytes BLOB NOT NULL);
+        INSERT INTO sync_header VALUES(1,3,X'01');
+        CREATE TABLE sync_failure(singleton INTEGER PRIMARY KEY CHECK(singleton=1),category TEXT NOT NULL);
+        INSERT INTO sync_failure VALUES(1,'synthetic failure');
+        PRAGMA user_version=6;
+    "#).await.unwrap();
+    db.close().await.unwrap();
+
+    let bad_identity=Identity {device_id:identity.device_id.clone(),secure_binding:"wrong-binding".repeat(3)};
+    assert!(matches!(LocalStore::open(root.path(),&workspace,bad_identity).await,Err(StoreError::IdentityUnavailable)));
+    let mut db=sqlx::SqliteConnection::connect_with(&options).await.unwrap();
+    assert_eq!(sqlx::query_scalar::<_,i64>("PRAGMA user_version").fetch_one(&mut db).await.unwrap(),6);
+    assert_eq!(sqlx::query_scalar::<_,String>("SELECT target FROM integration_settings").fetch_one(&mut db).await.unwrap(),"synthetic target");
+    assert_eq!(sqlx::query_scalar::<_,i64>("SELECT COUNT(*) FROM pending_uploads").fetch_one(&mut db).await.unwrap(),1);
+    db.close().await.unwrap();
+
+    let store=LocalStore::open(root.path(),&workspace,identity.clone()).await.unwrap();
+    assert_eq!(store.load_workspace(&workspace).await.unwrap(),expected);
+    store.close().await;
+    let mut db=sqlx::SqliteConnection::connect_with(&options).await.unwrap();
+    assert_eq!(sqlx::query_scalar::<_,i64>("PRAGMA user_version").fetch_one(&mut db).await.unwrap(),7);
+    let obsolete=sqlx::query_scalar::<_,String>("SELECT name FROM sqlite_schema WHERE name IN ('pending_uploads','remote_cache','sync_header','sync_failure','integration_settings_old')").fetch_all(&mut db).await.unwrap();
+    assert!(obsolete.is_empty(),"{obsolete:?}");
+    let columns=sqlx::query_scalar::<_,String>("SELECT name FROM pragma_table_info('integration_settings') ORDER BY cid").fetch_all(&mut db).await.unwrap();
+    assert_eq!(columns,["singleton","xxt_enabled"]);
+    assert_eq!(sqlx::query_scalar::<_,i64>("SELECT COUNT(*) FROM pragma_table_info('metadata') WHERE name='dirty'").fetch_one(&mut db).await.unwrap(),0);
+    db.close().await.unwrap();
+
+    let store=LocalStore::open(root.path(),&workspace,identity.clone()).await.unwrap();
+    assert_eq!(store.load_workspace(&workspace).await.unwrap(),expected);
+    let edited=store.commit(task("local","Next edit"),1).await.unwrap();
+    assert_eq!(edited.entities.iter().find(|e|e.id=="local").unwrap().versions[0].version_id,format!("{}:101",identity.device_id));
+    let snapshot=campus_planner_lib::sync::snapshot::SyncSnapshot::from_workspace(&edited).unwrap();
+    let replaced=store.replace_preview(&snapshot,edited.workspace_revision).await.unwrap();
+    assert!(!replaced.settings.xxt_enabled);
+}
+
+// 验证闰日纪念日可以写入、重开和删除，无效日期或任务式字段不会改变记录。
 #[tokio::test]
 async fn observance_roundtrip_rejects_time_status_and_invalid_dates() {
     let root=tempfile::tempdir().unwrap(); let workspace=Uuid::new_v4().to_string(); let identity=identity();

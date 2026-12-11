@@ -2,6 +2,7 @@
 // 保留发布版 Windows 子系统属性，避免桌面启动时附带控制台窗口。
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+// 从桌面进程进入库的跨平台启动流程。
 fn main() {
     campus_planner_lib::run();
 }

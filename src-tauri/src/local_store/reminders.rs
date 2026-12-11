@@ -25,7 +25,9 @@ pub struct ReminderJob { pub id:String, pub entity_id:String, pub anchor_at:Stri
 #[derive(Clone, Debug)]
 pub struct ClaimedReminder { pub job:ReminderJob, pub title:String, pub body:String, pub kind:String, pub system_enabled:bool }
 struct Candidate { entity_id:String, anchor:DateTime<Utc>, minutes:i64, title:String, kind:&'static str }
+// 只返回恰有一个当前版本且未删除的实体载荷。
 fn live(entity:&Entity)->Option<&Value> { if entity.versions.len()!=1 || entity.versions[0].deleted {None} else {entity.versions[0].payload.as_ref()} }
+// 为有效日程和仍开放的学习通作业、考试生成可去重的提醒候选。
 fn candidates(workspace:&Workspace)->BTreeMap<String,Candidate> {
     let entities:BTreeMap<_,_>=workspace.entities.iter().map(|e|(e.id.as_str(),e)).collect();
     let mut result=BTreeMap::new();
@@ -57,17 +59,21 @@ fn candidates(workspace:&Workspace)->BTreeMap<String,Candidate> {
     }
     result
 }
+// 将数据库查询结果的一行映射为提醒作业。
 fn row_job(row:sqlx::sqlite::SqliteRow)->ReminderJob {ReminderJob{id:row.get("id"),entity_id:row.get("entity_id"),anchor_at:row.get("anchor_at"),minutes_before:row.get("minutes_before"),fire_at:row.get("fire_at"),state:row.get("state"),last_error:row.get("last_error")}}
 impl LocalStore {
+    // 读取学习通后台运行、系统通知和精确提醒的本地开关。
     pub async fn load_xxt_automation_settings(&self)->Result<XxtAutomationSettings> {
         let row=sqlx::query("SELECT * FROM xxt_automation_settings WHERE singleton=1").fetch_one(&self.pool).await?;
         Ok(XxtAutomationSettings{background_enabled:row.get("background_enabled"),system_notifications_enabled:row.get("system_notifications_enabled"),exact_reminders_enabled:row.get("exact_reminders_enabled")})
     }
+    // 在存储操作锁下保存自动化开关，并返回已保存的设置。
     pub async fn configure_xxt_automation(&self,settings:XxtAutomationSettings)->Result<XxtAutomationSettings> {
         let _guard=self.gate.lock().await;
         sqlx::query("UPDATE xxt_automation_settings SET background_enabled=?,system_notifications_enabled=?,exact_reminders_enabled=? WHERE singleton=1").bind(settings.background_enabled).bind(settings.system_notifications_enabled).bind(settings.exact_reminders_enabled).execute(&self.pool).await?;
         Ok(settings)
     }
+    // 按当前记录重算提醒作业，取消失效作业并跳过错过的提醒。
     pub async fn reconcile_reminders(&self,now:DateTime<Utc>)->Result<Vec<ReminderJob>> {
         let _guard=self.gate.lock().await;
         let mut tx=self.pool.begin().await?;
@@ -89,6 +95,7 @@ impl LocalStore {
         tx.commit().await?;
         Ok(rows.into_iter().map(row_job).collect())
     }
+    // 用限时租约认领仍有效且已到触发时间的提醒，并去重写入站内通知。
     pub async fn claim_reminder(&self,id:&str,now:DateTime<Utc>)->Result<Option<ClaimedReminder>> {
         let _guard=self.gate.lock().await;
         let mut tx=self.pool.begin().await?;
@@ -98,7 +105,7 @@ impl LocalStore {
         let Some(row)=sqlx::query("SELECT * FROM reminder_jobs WHERE id=?").bind(id).fetch_optional(&mut *tx).await? else {return Ok(None)};
         let job=row_job(row);
         if candidate.anchor-ChronoDuration::minutes(candidate.minutes)>now {return Ok(None)}
-        // A stale direct OS callback obeys the same threshold-jumping rule.
+        // 即使操作系统直接回调了过期的提醒，也按同样的规则跳过错过的提醒档位。
         if candidate.anchor<=now || candidates.values().any(|other|other.entity_id==candidate.entity_id && other.minutes<candidate.minutes && other.anchor-ChronoDuration::minutes(other.minutes)<=now) {
             sqlx::query("UPDATE reminder_jobs SET state='skipped',lease_until=NULL WHERE id=? AND state IN ('pending','failed','posting')").bind(id).execute(&mut *tx).await?;
             tx.commit().await?;return Ok(None)
@@ -114,9 +121,11 @@ impl LocalStore {
         tx.commit().await?;
         Ok(Some(ClaimedReminder{job,title:candidate.title.clone(),body,kind:candidate.kind.into(),system_enabled:enabled}))
     }
+    // 记录正在投递的提醒结果，同时释放租约并保存错误信息。
     pub async fn finish_reminder(&self,id:&str,state:&str,error:Option<&str>)->Result<()> {
         if !matches!(state,"submitted"|"blocked"|"failed") {return Err(StoreError::InvalidPayload)}
         sqlx::query("UPDATE reminder_jobs SET state=?,lease_until=NULL,last_error=? WHERE id=? AND state='posting'").bind(state).bind(error).bind(id).execute(&self.pool).await?;Ok(())
     }
+    // 调度失败时，把错误记到所有尚待处理的提醒上。
     pub async fn record_reminder_schedule_error(&self,error:&str)->Result<()> {sqlx::query("UPDATE reminder_jobs SET last_error=? WHERE state='pending'").bind(error).execute(&self.pool).await?;Ok(())}
 }

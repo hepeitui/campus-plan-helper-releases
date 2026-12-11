@@ -11,13 +11,21 @@ const emit = defineEmits<{ 'update:state': [state: HolidaySyncState]; sync: []; 
 const { controller, release } = acquireHolidayController(props.state)
 const { state, syncing } = controller
 let emitted: HolidaySyncState | undefined
+// 接收非本组件刚发出的外部状态，并按自动刷新规则重新检查来源。
 watch(() => props.state, value => { if (value && value !== emitted) { controller.replace(value); void controller.refresh() } })
+// 将控制器的新状态复制后发给父组件，避免直接传递内部状态。
 watch(state, value => { emitted = { ...value, holidays: [...value.holidays] }; emit('update:state', emitted) })
+// 通过控制器启停节假日同步，并通知父组件新的开关状态。
 function setEnabled(enabled: boolean) { controller.setEnabled(enabled); emit('update:enabled', enabled) }
+// 将新来源地址交给控制器处理，并把输入值通知父组件。
 function setSourceUrl(url: string) { controller.setSourceUrl(url); emit('update:sourceUrl', url) }
+// 通知父组件用户发起了同步，再强制刷新而不等缓存到期。
 function sync() { emit('sync'); void controller.refresh(true) }
+// 清除本机的节假日缓存，并恢复为停用状态。
 function reset() { controller.reset() }
+// 挂载后发起一次普通刷新，仍遵守启停与缓存规则。
 onMounted(() => { void controller.refresh() })
+// 卸载前归还共享控制器的使用引用。
 onBeforeUnmount(release)
 </script>
 

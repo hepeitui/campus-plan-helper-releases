@@ -4,12 +4,17 @@ package org.personal.campusplanner
 
 import android.content.Context
 
-/** Native-only bridge: never attached to a WebView. */
+/** 桥接仅供原生代码调用，不挂载到任何 WebView。 */
 object XxtNativeBridge {
     init { System.loadLibrary("campus_planner_lib") }
+    // 初始化原生 Android 后台环境，并请求刷新已启用的桌面小组件。
     external fun nativeInitialize(context: Context): String
+    // 以工作区、授权和运行标识执行一个后台批次，返回 JSON 批次状态。
     external fun nativeRunBatch(context: Context, workspaceId: String, grantId: String, runId: String): String
+    // 重新核对当前工作区的提醒，并按已保存的授权更新学习通后台调度。
     external fun nativeReconcile(context: Context): String
+    // 触发指定提醒；提醒标识为空时处理该工作区全部到期提醒。
     external fun nativeFire(context: Context, workspaceId: String, jobId: String): String
+    // 接受后台任务的工作区和授权标识，通知已初始化的原生同步停止。
     external fun nativeCancel(workspaceId: String, grantId: String)
 }

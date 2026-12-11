@@ -16,18 +16,23 @@ const { t, locale } = useI18n()
 const { rows, save, busy } = useWorkspace()
 const sortOrder = ref('ascending')
 const descriptionPrefix = useId()
+// 按任务实例和字段生成唯一的说明元素 ID，供控件引用。
 function descriptionId(task: TaskOccurrence, field: 'time' | 'notes') {
   return `${descriptionPrefix}-${encodeURIComponent(task.id)}-${field}`
 }
+// 为控件组合时间和可选备注的读屏说明引用。
 function descriptionIds(task: TaskOccurrence) {
   return `${descriptionId(task, 'time')}${task.notes ? ` ${descriptionId(task, 'notes')}` : ''}`
 }
+// 为状态下拉框提供可用状态及本地化标签。
 const states = computed(() => [
   { id: 'todo', label: t('tasks.status.todo') },
   { id: 'in_progress', label: t('tasks.status.in-progress') },
   { id: 'done', label: t('tasks.status.completed') },
 ])
+// 展开列表所需的任务实例，先按是否完成分组，再在组内按时间排序。
 const filtered = computed(() => {
+  // 依次取有效的截止、开始或日期作为排序时间；全为空或无效时排在组末。
   const time = (task: Task) => {
     for (const value of [task.due, task.start, task.date]) {
       if (!value) continue
@@ -40,7 +45,7 @@ const filtered = computed(() => {
     .sort((a, b) => {
       const group = Number(a.task.status === 'done') - Number(b.task.status === 'done')
       if (group) return group
-      // Undated tasks stay last in either direction; ties keep their entity identity.
+      // 无日期的任务在升序和降序中都排在末尾；时间相同则按标识排序。
       if (a.time !== b.time) {
         if (a.time === Infinity) return 1
         if (b.time === Infinity) return -1
@@ -50,19 +55,24 @@ const filtered = computed(() => {
     })
     .map(item => item.task)
 })
+// 从任务实例追溯工作区中保存的原始任务实体。
 function row(task: TaskOccurrence) { return rows.value.find(r => r.entity.id === task.entityId) }
+// 打开原始任务的编辑入口，并传递具体实例键。
 function edit(task: TaskOccurrence) { const found = row(task); if (found) emit('edit', found, task.occurrenceKey) }
+// 用当前实体修订号保存状态；重复任务只更新所选实例。
 async function status(task: TaskOccurrence, value: string) {
   if (busy.value) return
   const found = row(task)
   if (found) await save({ id: found.entity.id, kind: 'task', deleted: false, payload: taskStatusPayload(found.payload, value as TaskStatus, task.occurrenceKey) }, found.entity.revision)
 }
+// 确认后提交删除命令；重复任务明确提示会删除整组。
 async function remove(task: TaskOccurrence) {
   if (busy.value) return
   const found = row(task)
   if (!found || !confirm(found.payload.recurrence ? t('tasks.confirm-delete-series') : t('tasks.confirm-delete-title', { title: task.title }))) return
   await save({ id: found.entity.id, kind: 'task', deleted: true, payload: null }, found.entity.revision)
 }
+// 区分无日期、全天日期和具体时刻，具体时刻按上海时区显示。
 function format(value: string | null | undefined) {
   if (!value) return t('common.unscheduled')
   if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return t('common.all-day-date', { date: value })

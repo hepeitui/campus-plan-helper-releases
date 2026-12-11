@@ -12,16 +12,22 @@ pub mod android;
 #[error("{0}")]
 pub struct StorageError(pub &'static str);
 impl From<std::io::Error> for StorageError {
+    // 将底层文件读写失败转换为稳定的存储错误码。
     fn from(_: std::io::Error) -> Self { Self("LOCAL_FILE_ERROR") }
 }
 
 pub trait NativeStorage: Send + Sync {
+    // 取得指定工作区的设备身份；是否可创建或迁移旧身份由参数控制。
     fn identity(&self, root: &Path, workspace_id: Uuid, allow_create: bool, migrate_legacy: bool) -> Result<Identity, StorageError>;
+    // 读取指定根目录和键下的凭据字节，找不到时返回空值。
     fn load(&self, root: &Path, key: &str) -> Result<Option<Vec<u8>>, StorageError>;
+    // 将凭据字节写入以根目录和键指定的安全存储位置。
     fn store(&self, root: &Path, key: &str, bytes: &[u8]) -> Result<(), StorageError>;
+    // 从指定的安全存储根目录移除对应键的凭据。
     fn remove(&self, root: &Path, key: &str) -> Result<(), StorageError>;
 }
 
+// 取得当前系统的本机存储后端；Android 要求原生存储已初始化。
 pub fn default_storage() -> Result<Arc<dyn NativeStorage>, StorageError> {
     #[cfg(target_os = "android")]
     { android::storage() }
@@ -32,21 +38,28 @@ pub fn default_storage() -> Result<Arc<dyn NativeStorage>, StorageError> {
 #[derive(Clone)]
 pub struct SecureVault { root: PathBuf, backend: Arc<dyn NativeStorage> }
 impl SecureVault {
+    // 将安全凭据访问绑定到一个存储根目录和共享后端。
     pub fn new(root: PathBuf, backend: Arc<dyn NativeStorage>) -> Self { Self { root, backend } }
+    // 在绑定的根目录中查找该键，未保存时返回空值。
     pub fn load(&self, key: &str) -> Result<Option<Vec<u8>>, StorageError> { self.backend.load(&self.root, key) }
+    // 写入绑定根目录的凭据，超过 1 MiB 时不调用后端。
     pub fn store(&self, key: &str, bytes: &[u8]) -> Result<(), StorageError> {
         if bytes.len() > 1024 * 1024 { return Err(StorageError("SECRET_TOO_LARGE")); }
         self.backend.store(&self.root, key, bytes)
     }
+    // 从绑定的根目录移除指定键，不影响其他根目录中的同名凭据。
     pub fn remove(&self, key: &str) -> Result<(), StorageError> { self.backend.remove(&self.root, key) }
+    // 在线程池读取凭据，避免同步存储操作阻塞异步执行器。
     pub async fn load_async(&self, key: String) -> Result<Option<Vec<u8>>, StorageError> {
         let vault = self.clone();
         tokio::task::spawn_blocking(move || vault.load(&key)).await.map_err(|_| StorageError("SECURE_STORAGE_UNAVAILABLE"))?
     }
+    // 在线程池存入凭据，在写入任务丢弃输入缓冲区时清零。
     pub async fn store_async(&self, key: String, bytes: zeroize::Zeroizing<Vec<u8>>) -> Result<(), StorageError> {
         let vault = self.clone();
         tokio::task::spawn_blocking(move || vault.store(&key, &bytes)).await.map_err(|_| StorageError("SECURE_STORAGE_UNAVAILABLE"))?
     }
+    // 在线程池删除凭据，让异步调用者无需同步等待文件操作。
     pub async fn remove_async(&self, key: String) -> Result<(), StorageError> {
         let vault = self.clone();
         tokio::task::spawn_blocking(move || vault.remove(&key)).await.map_err(|_| StorageError("SECURE_STORAGE_UNAVAILABLE"))?
@@ -55,6 +68,7 @@ impl SecureVault {
 
 pub struct DesktopStorage;
 impl NativeStorage for DesktopStorage {
+    // 验证本地加密身份属于该工作区；仅在允许创建时迁移旧身份或生成新身份。
     fn identity(&self, root: &Path, workspace_id: Uuid, allow_create: bool, migrate_legacy: bool) -> Result<Identity, StorageError> {
         let directory = root.join("identities");
         let path = directory.join(format!("{workspace_id}.dpapi"));
@@ -90,6 +104,7 @@ impl NativeStorage for DesktopStorage {
         atomic_write(&path, &protect(&clear)?)?;
         Ok(Identity { device_id: id, secure_binding: binding })
     }
+    // 读取大小受限的加密凭据文件并解封，文件缺失时返回空值。
     fn load(&self, root: &Path, key: &str) -> Result<Option<Vec<u8>>, StorageError> {
         use std::io::Read;
         let file = match std::fs::File::open(vault_path(root, key)) {
@@ -102,17 +117,21 @@ impl NativeStorage for DesktopStorage {
         if bytes.len() > 2 * 1024 * 1024 { return Err(StorageError("SECURE_STORAGE_UNAVAILABLE")); }
         unprotect(&bytes).map(|clear| Some(clear.to_vec()))
     }
+    // 限制凭据明文大小，经系统加密后原子替换目标文件。
     fn store(&self, root: &Path, key: &str, bytes: &[u8]) -> Result<(), StorageError> {
         if bytes.len() > 1024 * 1024 { return Err(StorageError("SECRET_TOO_LARGE")); }
         atomic_write(&vault_path(root, key), &protect(bytes)?)
     }
+    // 删除对应键的桌面凭据文件，文件已不存在也视为成功。
     fn remove(&self, root: &Path, key: &str) -> Result<(), StorageError> {
         match std::fs::remove_file(vault_path(root, key)) {
             Ok(()) => Ok(()), Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()), Err(_) => Err(StorageError("SECURE_STORAGE_UNAVAILABLE")),
         }
     }
 }
+// 将凭据键映射为根目录下的固定格式文件名，不把原始键当作路径使用。
 fn vault_path(root: &Path, key: &str) -> PathBuf { root.join("vault").join(format!("{:x}.dpapi", Sha256::digest(key.as_bytes()))) }
+// 在目标旁写入并同步临时文件，再原子替换目标；失败时清理临时文件。
 pub(crate) fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), StorageError> {
     std::fs::create_dir_all(path.parent().ok_or(StorageError("INVALID_PATH"))?)?;
     let temp = path.with_extension(format!("{}.tmp", Uuid::new_v4()));
@@ -124,6 +143,7 @@ pub(crate) fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), StorageError
     if result.is_err() { let _ = std::fs::remove_file(temp); }
     result
 }
+// 按平台移动文件并替换目标；Windows 额外要求系统在返回前完成写入。
 pub(crate) fn replace(from: &Path, to: &Path) -> Result<(), StorageError> {
     #[cfg(windows)]
     {
@@ -137,6 +157,7 @@ pub(crate) fn replace(from: &Path, to: &Path) -> Result<(), StorageError> {
     #[cfg(not(windows))]
     { std::fs::rename(from, to).map_err(Into::into) }
 }
+// 调用 Windows 的系统数据保护接口，并在释放系统缓冲区前清除解密数据。
 #[cfg(windows)]
 fn crypt(bytes: &[u8], decrypt: bool) -> Result<Vec<u8>, StorageError> {
     use windows_sys::Win32::{Foundation::LocalFree, Security::Cryptography::{CryptProtectData, CryptUnprotectData, CRYPT_INTEGER_BLOB, CRYPTPROTECT_UI_FORBIDDEN}};
@@ -149,10 +170,12 @@ fn crypt(bytes: &[u8], decrypt: bool) -> Result<Vec<u8>, StorageError> {
     unsafe { LocalFree(output.pbData.cast()); }
     Ok(result)
 }
+// 在 Windows 上加密待写入的凭据；其他系统不提供此桌面加密能力。
 fn protect(bytes: &[u8]) -> Result<Vec<u8>, StorageError> {
     #[cfg(windows)] { crypt(bytes, false) }
     #[cfg(not(windows))] { let _ = bytes; Err(StorageError("SECURE_STORAGE_UNAVAILABLE")) }
 }
+// 在 Windows 上解封凭据，并让返回的明文缓冲区在释放时清零。
 fn unprotect(bytes: &[u8]) -> Result<zeroize::Zeroizing<Vec<u8>>, StorageError> {
     #[cfg(windows)] { crypt(bytes, true).map(zeroize::Zeroizing::new) }
     #[cfg(not(windows))] { let _ = bytes; Err(StorageError("SECURE_STORAGE_UNAVAILABLE")) }
@@ -166,22 +189,27 @@ mod tests {
     #[derive(Default)]
     struct MemoryStorage(Mutex<HashMap<(PathBuf, String), Vec<u8>>>);
     impl NativeStorage for MemoryStorage {
+        // 内存测试后端只保存凭据，不提供设备身份。
         fn identity(&self, _: &Path, _: Uuid, _: bool, _: bool) -> Result<Identity, StorageError> {
             Err(StorageError("SECURE_IDENTITY_UNAVAILABLE"))
         }
+        // 按根目录和键从测试内存中复制已有的凭据字节。
         fn load(&self, root: &Path, key: &str) -> Result<Option<Vec<u8>>, StorageError> {
             Ok(self.0.lock().unwrap().get(&(root.to_path_buf(), key.to_owned())).cloned())
         }
+        // 把凭据复制到内存映射，供测试观察是否发生写入。
         fn store(&self, root: &Path, key: &str, bytes: &[u8]) -> Result<(), StorageError> {
             self.0.lock().unwrap().insert((root.to_path_buf(), key.to_owned()), bytes.to_vec());
             Ok(())
         }
+        // 从内存映射中移除指定根目录和键的记录，允许重复删除。
         fn remove(&self, root: &Path, key: &str) -> Result<(), StorageError> {
             self.0.lock().unwrap().remove(&(root.to_path_buf(), key.to_owned()));
             Ok(())
         }
     }
 
+    // 验证异步读写能访问共享后端，同名凭据按根目录隔离，重复删除也成功。
     #[tokio::test]
     async fn vault_async_uses_shared_backend_and_scopes_roots() {
         let backend = Arc::new(MemoryStorage::default());
@@ -195,6 +223,7 @@ mod tests {
         assert_eq!(first.load("session").unwrap(), None);
     }
 
+    // 验证凭据超过大小上限时直接拒绝，而不是写入后端。
     #[test]
     fn vault_rejects_oversized_secrets_before_backend_write() {
         let backend = Arc::new(MemoryStorage::default());
@@ -203,6 +232,7 @@ mod tests {
         assert!(backend.0.lock().unwrap().is_empty());
     }
 
+    // 验证无界面打开缺失身份时，即使允许迁移也不会创建目录。
     #[test]
     fn headless_missing_identity_never_creates_directories() {
         let temp = tempfile::tempdir().unwrap();
@@ -211,6 +241,7 @@ mod tests {
         assert!(!root.exists());
     }
 
+    // 验证无界面发现损坏身份时不替换文件，也不动旧身份。
     #[test]
     fn headless_corrupt_identity_preserves_file_and_legacy() {
         let temp = tempfile::tempdir().unwrap();
@@ -227,6 +258,7 @@ mod tests {
         assert_eq!(std::fs::read_dir(directory).unwrap().count(), 1);
     }
 
+    // 验证允许迁移后旧身份的设备标识和绑定秘密得以保留。
     #[cfg(windows)]
     #[test]
     fn legacy_identity_migrates_without_rotating_writer() {
@@ -246,6 +278,7 @@ mod tests {
         assert_eq!(reopened.device_id, id);
     }
 
+    // 验证 Windows 加密身份可重新打开，凭据可覆盖写入并删除。
     #[cfg(windows)]
     #[test]
     fn windows_identity_and_vault_preserve_existing_encryption_contract() {

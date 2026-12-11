@@ -5,23 +5,32 @@ use crate::model::{Command, EntityKind, Workspace};
 use super::{Result, StoreError};
 use serde_json::Value;
 
+// 为非法实体载荷构造统一的存储错误。
 fn invalid() -> StoreError { StoreError::InvalidPayload }
+// 读取必填字符串；缺失、类型错误或全为空白时拒绝。
 fn text<'a>(v: &'a Value, key: &str) -> Result<&'a str> {
     v.get(key).and_then(Value::as_str).filter(|s| !s.trim().is_empty()).ok_or_else(invalid)
 }
+// 读取必填无符号整数，并校验它落在给定闭区间内。
 fn integer(v: &Value, key: &str, min: u64, max: u64) -> Result<u64> {
     v.get(key).and_then(Value::as_u64).filter(|n| *n >= min && *n <= max).ok_or_else(invalid)
 }
+// 检查字符串是否表示有效的 YYYY-MM-DD 日期。
 fn date(s: &str) -> bool { s.len() == 10 && chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d").is_ok() }
+// 检查字符串是否表示有效的 HH:MM 时刻。
 fn time(s: &str) -> bool { s.len() == 5 && chrono::NaiveTime::parse_from_str(s, "%H:%M").is_ok() }
+// 检查字符串能否解析为带时区的 RFC 3339 时间戳。
 fn timestamp(s: &str) -> bool { chrono::DateTime::parse_from_rfc3339(s).is_ok() }
+// 校验可选文本字段，只允许缺失、空值或字符串。
 fn optional_text(v:&Value,key:&str)->Result<()> {
     if let Some(x)=v.get(key) { if !x.is_null() && !x.is_string() { return Err(invalid()); } } Ok(())
 }
+// 校验新提交的编辑命令，不允许直接写入旧事件类型。
 pub(crate) fn validate(c: &Command) -> Result<()> {
     if c.kind==EntityKind::Event { return Err(invalid()); }
     validate_payload(&c.id,&c.kind,c.deleted,c.payload.as_ref())
 }
+// 按实体类型校验 ID、字段及取值，只允许删除版本不带载荷。
 pub(crate) fn validate_payload(id:&str,kind:&EntityKind,deleted:bool,payload:Option<&Value>)->Result<()> {
     if id.trim().is_empty() || id.len()>256 { return Err(invalid()); }
     if deleted { return if payload.is_none() { Ok(()) } else { Err(invalid()) }; }
@@ -143,6 +152,7 @@ pub(crate) fn validate_payload(id:&str,kind:&EntityKind,deleted:bool,payload:Opt
             if let Some(value)=v.get("date").filter(|value|!value.is_null()) {
                 if !value.as_str().is_some_and(date) { return Err(invalid()); }
             }
+            // 读取旧事件的可选起止时间，区分未填写和格式错误。
             let boundary=|key: &str| -> Result<Option<chrono::DateTime<chrono::FixedOffset>>> {
                 v.get(key).filter(|value|!value.is_null()).map(|value| {
                     chrono::DateTime::parse_from_rfc3339(value.as_str().ok_or_else(invalid)?).map_err(|_|invalid())
@@ -174,8 +184,9 @@ pub(crate) fn validate_payload(id:&str,kind:&EntityKind,deleted:bool,payload:Opt
     Ok(())
 }
 
-// Resolve only a single live head. Missing/tombstoned parents deliberately keep
-// their children intact; projections decide whether those children are visible.
+// 优先采用同批命令里的父实体；否则读取现有版本，遇到内容冲突则拒绝。
+// 只有恰好一个未删除的头版本时，才解析父记录。父记录缺失或只剩墓碑时，
+// 刻意保留子记录，由各投影视图决定是否显示这些记录。
 fn effective_parent<'a>(workspace: &'a Workspace, commands: &'a [Command], id: &str, kind: EntityKind) -> Result<Option<&'a Value>> {
     if let Some(command)=commands.iter().find(|c|c.id==id) {
         if command.kind!=kind { return Err(invalid()); }
@@ -188,6 +199,7 @@ fn effective_parent<'a>(workspace: &'a Workspace, commands: &'a [Command], id: &
     Ok(if head.deleted { None } else { head.payload.as_ref() })
 }
 
+// 如果课程所引用的学期有效，校验起止节次是否存在且周次未超出学期。
 fn course_parent(workspace:&Workspace,commands:&[Command],course:&Value)->Result<()> {
     let Some(semester)=effective_parent(workspace,commands,text(course,"semesterId")?,EntityKind::Semester)? else { return Ok(()); };
     let sections=semester.get("sections").and_then(Value::as_array).ok_or_else(invalid)?;
@@ -200,6 +212,7 @@ fn course_parent(workspace:&Workspace,commands:&[Command],course:&Value)->Result
     Ok(())
 }
 
+// 在提交前核对课程及调课的父级关系，包括被本批学期更改影响的已有课程。
 pub(super) fn validate_transaction(workspace:&Workspace,commands:&[Command])->Result<()> {
     for command in commands.iter().filter(|c|!c.deleted) {
         let payload=command.payload.as_ref().ok_or_else(invalid)?;
@@ -211,7 +224,7 @@ pub(super) fn validate_transaction(workspace:&Workspace,commands:&[Command])->Re
             _ => {}
         }
     }
-    // Semester edits must not invalidate courses that were not in the import.
+    // 修改学期不得让本次导入范围之外的课程失效。
     for entity in workspace.entities.iter().filter(|e|e.kind==EntityKind::Course && !commands.iter().any(|c|c.id==e.id)) {
         for head in entity.versions.iter().filter(|h|!h.deleted) {
             if let Some(course)=&head.payload {

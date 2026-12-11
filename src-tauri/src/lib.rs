@@ -41,6 +41,7 @@ pub mod android_background;
 
 #[cfg(feature="desktop")]
 mod shell;
+// 暴露库的启动函数，供桌面可执行文件和 Tauri 移动端调用。
 #[cfg(feature="desktop")]
 #[cfg_attr(mobile,tauri::mobile_entry_point)]
 pub fn run(){shell::run();}

@@ -13,7 +13,7 @@ it('keeps date-only observances out of todos and projects them without clock tim
   const item = new ObservanceItem({ id: 'anniversary', title: '纪念日', date: '2028-02-29' })
   const command = item.saveCommand()
   expect(command.payload).toStrictEqual({ title: '纪念日', date: '2028-02-29' })
-  const projected = projectWorkspace({ workspaceId: 'workspace', workspaceRevision: 1, deviceId: 'device', settings: { cloudEnabled: false, xxtEnabled: false }, entities: [{ id: command.id, kind: command.kind, revision: 1, versions: [{ versionId: 'v1', clock: { device: 1 }, deleted: false, payload: command.payload }] }] })
+  const projected = projectWorkspace({ workspaceId: 'workspace', workspaceRevision: 1, deviceId: 'A', settings: { xxtEnabled: false }, entities: [{ id: command.id, kind: command.kind, revision: 1, versions: [{ versionId: 'v1', clock: { device: 1 }, deleted: false, payload: command.payload }] }] })
   expect(projected.tasks).toEqual([])
   expect(projected.schedules).toEqual([])
   expect(projected.observances).toEqual([item.data])

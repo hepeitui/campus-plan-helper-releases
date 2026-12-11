@@ -6,6 +6,7 @@ import { createApp, watchEffect } from 'vue'
 import App from './app/App.vue'
 import { i18n } from './locales'
 
+// 语言变化时更新页面语言标记和翻译后的应用标题。
 watchEffect(() => {
   document.documentElement.lang = i18n.global.locale.value
   document.title = i18n.global.t('nav.app-name')

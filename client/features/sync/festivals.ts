@@ -4,8 +4,8 @@ import { t } from '../../i18n'
 import { Lunar } from 'lunar-typescript'
 import type { Holiday } from './holidays'
 
-// Explicit common-festival scope, using lunar-typescript instead of host ICU calendars.
-// Positive lunar months intentionally exclude leap-month repetitions.
+// 明确列出纳入的常见节日，使用 lunar-typescript 而不依赖宿主环境的 ICU 日历。
+// 农历月份只使用正数，避免在对应的闰月重复计入节日。
 const SOURCE = 'builtin:common-festivals-v1'
 const SOLAR: Record<string, string> = {
   '01-01': '元旦', '02-14': '情人节', '03-08': '妇女节', '03-12': '植树节',
@@ -20,14 +20,16 @@ const LUNAR: Record<string, string> = {
   '12-8': '腊八节', '12-23': '北方小年', '12-24': '南方小年',
 }
 
+// 计算 2000 到 2099 年间指定公历年的常见节日和纪念日，不代表放假安排。
 export function commonFestivals(year: number): Holiday[] {
   if (year < 2000 || year > 2099) throw new Error(t('holidays.errors.festival-year-range'))
   const result: Holiday[] = []
+  // 只收录落在目标公历年的日期，并标记为内置来源。
   const add = (date: string, name: string) => {
     if (date.startsWith(`${year}-`)) result.push({ date, name, source: SOURCE })
   }
   for (const [date, name] of Object.entries(SOLAR)) add(`${year}-${date}`, name)
-  // Gregorian January can still belong to the preceding lunar year.
+  // 公历一月仍可能属于上一农历年。
   for (const lunarYear of [year - 1, year]) {
     for (const [key, name] of Object.entries(LUNAR)) {
       const [month, day] = key.split('-').map(Number)
@@ -37,7 +39,7 @@ export function commonFestivals(year: number): Holiday[] {
   const newYear = Lunar.fromYmd(year, 1, 1)
   add(newYear.getSolar().next(-1).toYmd(), '除夕')
   add(newYear.getJieQiTable()['清明']!.toYmd(), '清明节')
-  // The nth weekday is obtained directly, without scanning every day of the year.
+  // 直接计算第 n 个指定星期几的日期，无需逐日扫描全年。
   for (const [month, weekday, nth, name] of [
     [5, 0, 2, '母亲节'], [6, 0, 3, '父亲节'], [11, 4, 4, '感恩节'],
   ] as const) {

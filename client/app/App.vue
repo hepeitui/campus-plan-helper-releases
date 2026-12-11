@@ -17,8 +17,11 @@ import { useCalendarWorkspace } from '../features/calendar/calendar-workspace'
 import { useNativeWorkspaceLifecycle } from './workspace-lifecycle'
 import { useAppOnboarding, type OnboardingPage } from './onboarding'
 const { controller: holidays, release: releaseHolidays } = acquireHolidayController()
+// 主窗口回到前台且页面可见时，刷新节日数据。
 function resumeHolidays() { if (!schoolControlsWindow && document.visibilityState === 'visible') void holidays.refresh() }
+// 主窗口挂载时读取节日，并监听文档可见性与窗口焦点。
 onMounted(() => { if (schoolControlsWindow) return; void holidays.refresh(); document.addEventListener('visibilitychange', resumeHolidays); window.addEventListener('focus', resumeHolidays) })
+// 卸载时取消节日刷新监听，并归还共享控制器的使用权。
 onBeforeUnmount(() => { document.removeEventListener('visibilitychange', resumeHolidays); window.removeEventListener('focus', resumeHolidays); releaseHolidays() })
 import type { TaskOccurrence } from '../shared/domain/workspace'
 import { vDialog } from '../shared/directives/dialog'
@@ -32,12 +35,15 @@ import SchoolImportControls from '../features/import/SchoolImportControls.vue'
 import XxtReadProgressDialog from '../features/sync/XxtReadProgressDialog.vue'
 import AppUpdateNotice from '../features/updates/AppUpdateNotice.vue'
 import { appUpdates } from '../features/updates/update-controller'
+// 窗口重新获得焦点时，查询应用更新。
 const refreshAppUpdates = () => { void appUpdates.refresh() }
+// 在主窗口启动更新检查，并监听之后的窗口聚焦。
 onMounted(() => {
  if (schoolControlsWindow) return
  void appUpdates.start()
  window.addEventListener('focus', refreshAppUpdates)
 })
+// 移除聚焦检查，并在主窗口卸载时释放应用更新控制器。
 onBeforeUnmount(() => {
  window.removeEventListener('focus', refreshAppUpdates)
  if (!schoolControlsWindow) appUpdates.dispose()
@@ -51,12 +57,16 @@ const {workspace,rows,conflicts,busy,error,refresh,resolve,save,adopt}=useWorksp
 const display=ref<Record<string,boolean>>({})
 try { display.value=JSON.parse(localStorage.getItem('campus-planner-display')||'{}') } catch {}
 const schoolControlsWindow=typeof window!=='undefined' && new URLSearchParams(window.location.search).has('school-import-controls')
+// 更新指定的显示开关，并把整组偏好记到本机。
 function setDisplay(key:string,value:boolean){display.value={...display.value,[key]:value};localStorage.setItem('campus-planner-display',JSON.stringify(display.value))}
 const page=ref<OnboardingPage>('calendar')
 const editor=ref<{kind:EntityKind;row?:Row;resolution?:boolean;taskRange?:TaskRange;scheduleRange?:{start?:string|null;end?:string|null;selectedDate?:string|null};occurrenceKey?:string}>()
 const creation=ref<{range?:TaskRange}>()
+// 没有打开的编辑器时，保留日历选区并让用户选择创建类型。
 function chooseCreation(range?:TaskRange) { if(editor.value)return;calendarDetail.value=undefined;creation.value={range} }
+// 关闭类型选择框，同时清空日历选区。
 function cancelCreation() { creation.value=undefined;clearSelection() }
+// 按所选类型打开编辑器，并把选区转成该类型接受的日期或时间字段。
 function createSelected(kind:'task'|'schedule'|'observance') {
  const range=creation.value?.range
  creation.value=undefined
@@ -67,6 +77,7 @@ function createSelected(kind:'task'|'schedule'|'observance') {
 }
 const importOpen=ref(false)
 const syncingNow=ref(false),syncNotice=ref('')
+// 防止重复发起手动同步；刷新数据源后重读工作区并显示同步结果。
 async function manualSync(){if(syncingNow.value)return;syncingNow.value=true;syncNotice.value=t('refresh.running');try{const results=await refreshSources();await refresh();syncNotice.value=results.map(result=>result.message).join('；')}catch{syncNotice.value=t('refresh.failed')}finally{syncingNow.value=false}}
 const { ready }=useNativeWorkspaceLifecycle({schoolControlsWindow,workspace,refresh,adopt,syncNotice})
 const { onboardingVisible, startOnboarding, prepareOnboardingPage, finishOnboarding }=useAppOnboarding({
@@ -75,16 +86,19 @@ const { onboardingVisible, startOnboarding, prepareOnboardingPage, finishOnboard
 const readonlyObservance=ref<{title:string;date:string}>()
 const calendarDetail=ref<{ row:Row; occurrence:CourseOccurrence; exception?:Row }>()
 const calendarActionError=ref('')
+// 把日历点选或拖选转换为创建弹窗可用的日期范围。
 function newCalendarEvent(start:string,end?:string,allDay=false) {
  if (editor.value) return
  calendarDetail.value=undefined
  chooseCreation(calendarTaskRange(start,end,allDay))
 }
+// 关闭编辑器和课程详情，并取消当前日历选区。
 function closeEditor() {
  editor.value=undefined
  calendarDetail.value=undefined
  clearSelection()
 }
+// 根据事件关联的实体打开编辑器或课程课次详情，保留已有的调停课记录。
 function openCalendarDetail(id:string,occurrence?:CourseOccurrence,occurrenceKey?:string) {
  const row=rows.value.find(r=>r.entity.id===id)
  if (!row) return
@@ -93,11 +107,13 @@ function openCalendarDetail(id:string,occurrence?:CourseOccurrence,occurrenceKey
  calendarActionError.value=''
  calendarDetail.value={row,occurrence,exception:occurrence.exceptionId?rows.value.find(r=>r.entity.id===occurrence.exceptionId):undefined}
 }
+// 从课次详情打开所属课程的编辑器，而不是只编辑本次课。
 function editCalendarDetail() {
  const detail=calendarDetail.value
  if (!detail) return
  editor.value={kind:detail.row.entity.kind,row:detail.row}
 }
+// 经用户确认后保存本次停课例外，写入成功才关闭详情。
 async function deleteCalendarDetail() {
  const detail=calendarDetail.value
  if (!detail) return
@@ -110,6 +126,7 @@ async function deleteCalendarDetail() {
   if(await save(action.command,action.revision)) calendarDetail.value=undefined
  } catch(cause) { calendarActionError.value=String(cause) }
 }
+// 把当前工作区转换为日历和任务页可用的数据，没有快照时返回空值。
 const projection=computed(()=>workspace.value?projectWorkspace(workspace.value):null)
 const {
  calendar, calendarTitle, view,
@@ -122,19 +139,27 @@ const {
  schoolControlsWindow,
  onCreate:newCalendarEvent,
  onOpen:openCalendarDetail,
+ // 把不可编辑的节日信息交给只读详情弹窗。
  onReadonlyObservance:value=>{readonlyObservance.value=value},
 })
+// 根据当前语言生成侧栏三个页面的名称及图标。
 const nav=computed(()=>[{id:'calendar',label:t('nav.calendar'),path:'M4 5h16v16H4z M8 3v4m8-4v4M4 10h16'},{id:'tasks',label:t('nav.tasks'),path:'m4 6 2 2 4-4m2 3h8M4 14h4m4 0h8M4 20h4m4 0h8'},{id:'settings',label:t('nav.settings'),path:'M4 7h16M4 17h16M8 4v6m8 4v6'}] as const)
 const visibleNav=nav
+// 打开对应实体的编辑器；没有现有记录的常见安排先进入类型选择。
 function edit(kind:EntityKind,row?:Row,occurrenceKey?:string){if(!row && (kind==='task'||kind==='schedule'||kind==='observance')){chooseCreation();return}editor.value={kind,row,occurrenceKey}}
+// 找到任务的原始记录，并把单次标识传给编辑器。
 function editTask(task:TaskOccurrence){const row=rows.value.find(r=>r.entity.id===task.entityId);if(row)edit('task',row,task.occurrenceKey)}
+// 从设置页引用的实体 ID 定位并打开对应编辑器。
 function openId(id:string){const row=rows.value.find(r=>r.entity.id===id);if(row)edit(row.entity.kind,row)}
+// 经确认后按当前修订提交选中的冲突版本，包括已删除的版本。
 async function chooseVersion(entity:NonNullable<typeof workspace.value>['entities'][number],index:number){const version=entity.versions[index];if(!version)return;if(confirm(t('workspace.confirm-version')))await resolve({id:entity.id,kind:entity.kind,deleted:version.deleted,payload:version.payload},entity.revision)}
+// 以选中且未删除的冲突版本为底稿，打开可编辑的合并界面。
 function mergeVersion(entity:NonNullable<typeof workspace.value>['entities'][number],index:number) {
  const version=entity.versions[index]
  if(!version || version.deleted || !version.payload)return
  editor.value={kind:entity.kind,row:{entity:{...entity},payload:version.payload},resolution:true}
 }
+// 监视工作区 ID；切换工作区时关闭旧工作区的编辑、创建和导入弹窗。
 watch(() => workspace.value?.workspaceId, () => { closeEditor(); creation.value=undefined; importOpen.value = false })
 </script>
 
@@ -254,7 +279,7 @@ watch(() => workspace.value?.workspaceId, () => { closeEditor(); creation.value=
 .calendar-sheet :deep(.fc-timegrid-event.calendar-point strong) { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
 .calendar-sheet :deep(.fc-timegrid-event.calendar-point .calendar-event-time) { flex-shrink:0; white-space:nowrap; }
 .calendar-sheet :deep(.fc-timegrid-more-link) { min-height:var(--height-lg); cursor:pointer; }
-/* Two equal summary columns + one gap fill the same width as the calendar. */
+/* 两个等宽的摘要栏加上中间的间距，正好与日历同宽。 */
 .calendar-bottom { grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--space-lg); margin-top:var(--space-lg); align-items:start; }
 .calendar-bottom section { padding:var(--space-lg); background:var(--color-surface); border:var(--border-width) solid var(--color-border); border-radius:var(--radius-md); }
 .calendar-bottom header { margin-bottom:var(--space-md); }

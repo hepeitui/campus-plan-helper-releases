@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // 小组件只读投影：按当前日期展开课程、日程与任务，生成有限的展示条目。
 // 应用例外、重复和完成状态，仅输出展示字段，不把完整工作区载荷序列化到 Android。
-//! Read-only, display-only projection. Never serialize workspace payloads to Android.
+//! 只读且仅供显示的投影。不将工作区载荷序列化后传给 Android。
 use crate::model::{EntityKind, Workspace};
 use chrono::{DateTime, Datelike, Days, Duration, FixedOffset, Months, NaiveDate, NaiveTime, SecondsFormat, TimeZone, Utc};
 use serde::Serialize;
@@ -16,13 +16,20 @@ pub struct WidgetSnapshot {
     pub date: String, pub week_start: String, pub week_end: String, pub updated_at: String,
     pub courses: Vec<WidgetItem>, pub today_tasks: Vec<WidgetItem>, pub week_tasks: Vec<WidgetItem>,
 }
+// 从记录载荷读取字符串字段，缺失或类型不符时视为空字符串。
 fn text<'a>(v: &'a Value, key: &str) -> &'a str { v.get(key).and_then(Value::as_str).unwrap_or("") }
+// 只接受标准 YYYY-MM-DD 日期，拒绝格式或日期值无效的输入。
 fn date(s: &str) -> Option<NaiveDate> { if s.len()!=10 { return None } NaiveDate::parse_from_str(s,"%Y-%m-%d").ok().filter(|d|d.to_string()==s) }
+// 返回小组件用于划分日期和周次的固定东八区偏移。
 fn zone() -> FixedOffset { FixedOffset::east_opt(8*3600).unwrap() }
+// 把日期转为东八区当天零点，用来设置展示区间边界。
 fn midnight(d: NaiveDate) -> DateTime<FixedOffset> { zone().from_local_datetime(&d.and_hms_opt(0,0,0).unwrap()).single().unwrap() }
+// 解析带时区的时间戳，并转换成小组件显示使用的东八区时间。
 fn instant(s: &str) -> Option<DateTime<FixedOffset>> { DateTime::parse_from_rfc3339(s).ok().map(|v|v.with_timezone(&zone())) }
+// 检查课程节次的时间是否为有效的 HH:MM。
 fn time(s: &str) -> bool { s.len()==5 && NaiveTime::parse_from_str(s,"%H:%M").is_ok() }
 
+// 排除无效或有冲突的记录，生成今日课程和日程、今日任务、本周任务的展示快照。
 pub fn snapshot(workspace: &Workspace, now: DateTime<Utc>) -> WidgetSnapshot {
     let today=now.with_timezone(&zone()).date_naive();
     let monday=today-Duration::days(today.weekday().num_days_from_monday() as i64);
@@ -79,6 +86,7 @@ pub fn snapshot(workspace: &Workspace, now: DateTime<Utc>) -> WidgetSnapshot {
     output
 }
 
+// 用学期周次和节次展开课程，应用停课、调课及加课后仅输出今日场次。
 fn course_items(id:&str,c:&Value,s:&Value,exceptions:&[(&str,&Value)],today:NaiveDate)->Option<Vec<(String,WidgetItem)>> {
     let first=date(text(s,"week1Monday"))?;
     let count=s.get("weekCount")?.as_u64()?;
@@ -114,6 +122,7 @@ fn course_items(id:&str,c:&Value,s:&Value,exceptions:&[(&str,&Value)],today:Naiv
     }).collect())
 }
 
+// 把与今天相交的有效日程转成展示条目，跨日场次按今天零点参与排序。
 fn schedule_item(id:&str,s:&Value,today:NaiveDate)->Option<(String,WidgetItem)> {
     let start=instant(text(s,"start"))?;let end=instant(text(s,"end"))?;
     let from=midnight(today);let to=from+Duration::days(1);
@@ -122,7 +131,9 @@ fn schedule_item(id:&str,s:&Value,today:NaiveDate)->Option<(String,WidgetItem)> 
     Some((start.max(from).format("%H:%M").to_string(),WidgetItem{id:id.into(),title:text(s,"title").into(),detail}))
 }
 
+// 判断时间范围是否与展示窗口重叠；瞬时事件按落在左闭右开区间内处理。
 fn overlaps(start:DateTime<FixedOffset>,end:DateTime<FixedOffset>,from:DateTime<FixedOffset>,to:DateTime<FixedOffset>)->bool { start<to && (end>from || (end==start && start>=from)) }
+// 展开窗口内未完成的重复或单次任务，以截止、开始或全天日期决定展示位置。
 fn task_items(id:&str,t:&Value,from:DateTime<FixedOffset>,to:DateTime<FixedOffset>)->Vec<(DateTime<FixedOffset>,DateTime<FixedOffset>,WidgetItem)> {
     let mut result=vec![];
     let start_raw=text(t,"start");let due_raw=text(t,"due");let date_raw=text(t,"date");
@@ -150,6 +161,7 @@ fn task_items(id:&str,t:&Value,from:DateTime<FixedOffset>,to:DateTime<FixedOffse
         let key=if index==0{original.to_owned()}else if all_day{shifted.date_naive().to_string()}else{shifted.to_rfc3339_opts(SecondsFormat::Millis,false)};
         let status=if rule.is_some(){t.get("occurrenceStatuses").and_then(|v|v.get(&key)).and_then(Value::as_str).unwrap_or("todo")}else{text(t,"status")};
         if status!="done" && overlaps(point,end,from,to) {
+            // 将任务的时间格式化为小组件摘要里的月日和时分。
             let stamp=|v:DateTime<FixedOffset>|v.format("%m-%d %H:%M").to_string();
             let boundary=match (due,start) {(Some(b),_)=>format!("截止 {}",stamp(b+delta)),(None,Some(a))=>format!("开始 {}",stamp(a+delta)),_=>format!("{} 全天",shifted.format("%m-%d"))};
             let estimate=t.get("dueEstimate").filter(|e|index==0 && ["second","minute","hour","day"].contains(&text(e,"precision")) && if text(e,"precision")=="day"{due.is_none() && text(e,"value")==date_raw}else{!due_raw.is_empty() && text(e,"value")==due_raw});
@@ -165,11 +177,14 @@ fn task_items(id:&str,t:&Value,from:DateTime<FixedOffset>,to:DateTime<FixedOffse
 mod tests {
     use super::*;
     use serde_json::json;
+    // 用给定实体构造测试工作区，在固定时刻生成可比较的小组件快照。
     fn project(entities:Value)->WidgetSnapshot {
-        let w:Workspace=serde_json::from_value(json!({"workspaceId":"w","workspaceRevision":1,"deviceId":"d","settings":{"cloudEnabled":false,"xxtEnabled":false},"entities":entities})).unwrap();
+        let w:Workspace=serde_json::from_value(json!({"workspaceId":"w","workspaceRevision":1,"deviceId":"d","settings":{"xxtEnabled":false},"entities":entities})).unwrap();
         snapshot(&w,"2026-11-30T01:00:00Z".parse().unwrap())
     }
+    // 创建包含单个未删除版本的实体，供测试组装工作区记录。
     fn entity(id:&str,kind:&str,payload:Value)->Value { json!({"id":id,"kind":kind,"revision":1,"versions":[{"versionId":"v","clock":{},"deleted":false,"payload":payload}]}) }
+    // 验证跨日重复任务按单次完成状态展示，且小组件快照不包含备注。
     #[test]
     fn recurring_cross_day_completion_and_privacy() {
         let s=project(json!([entity("t","task",json!({"title":"值班","notes":"secret","start":"2026-11-29T23:00:00+08:00","due":"2026-11-30T01:00:00+08:00","status":"done","recurrence":{"unit":"day","interval":1},"occurrenceStatuses":{"2026-11-30T23:00:00.000+08:00":"done"}}))]));
@@ -177,16 +192,19 @@ mod tests {
         assert!(s.today_tasks[0].detail.contains("截止 11-30 01:00"));
         assert!(!serde_json::to_string(&s).unwrap().contains("secret"));
     }
+    // 验证缺少有效父记录或没有日期的任务不会出现在小组件里。
     #[test]
     fn blocked_parent_and_undated_source_are_not_displayed() {
         let s=project(json!([entity("t","task",json!({"title":"blocked","date":"2026-11-30","projectId":"missing"})),entity("u","task",json!({"title":"undated","sourceId":"local"})),entity("d","task",json!({"title":"全天","date":"2026-11-30"}))]));
         assert_eq!(s.today_tasks.len(),1);assert_eq!(s.today_tasks[0].title,"全天");
     }
+    // 验证月末重复任务落到短月月底后，能按转换后的时间键识别已完成状态。
     #[test]
     fn month_clamping_and_original_offset_key_match_client() {
         let t=json!({"title":"月末","due":"1986-01-31T01:00:00Z","recurrence":{"unit":"month","interval":1},"occurrenceStatuses":{"2026-11-30T09:00:00.000+08:00":"done"}});
         assert!(task_items("t",&t,midnight(date("2026-11-30").unwrap()),midnight(date("2026-12-01").unwrap())).is_empty());
     }
+    // 验证课表采用实际节次时间，调到次日或例外冲突的课程不出现在今日列表。
     #[test]
     fn course_moves_use_actual_times_and_conflicted_exceptions_pause_course() {
         let semester=entity("s","semester",json!({"name":"教学安排","timezone":"Asia/Shanghai","week1Monday":"2026-11-23","weekCount":2,"sections":[{"section":1,"start":"08:10","end":"08:55"},{"section":2,"start":"09:05","end":"09:50"}]}));
@@ -199,6 +217,7 @@ mod tests {
         conflict["versions"].as_array_mut().unwrap().push(json!({"versionId":"v2","clock":{},"deleted":false,"payload":{"courseId":"c","kind":"cancel","originalDate":"2026-11-30"}}));
         assert!(project(json!([semester,course,conflict])).courses.is_empty());
     }
+    // 验证日程和课程共用今日列表，区分零点边界且不输出日程备注。
     #[test]
     fn schedules_join_courses_with_half_open_boundaries_and_private_details() {
         let s=project(json!([
@@ -212,6 +231,7 @@ mod tests {
         assert!(s.today_tasks.is_empty() && s.week_tasks.is_empty());
         assert!(!serde_json::to_string(&s).unwrap().contains("private-note"));
     }
+    // 验证有版本冲突、已删除、缺少结束时间或时间倒序的日程不展示。
     #[test]
     fn schedule_conflicts_deletions_and_invalid_ranges_are_hidden() {
         let payload=json!({"title":"日程","start":"2026-11-30T09:00:00+08:00","end":"2026-11-30T10:00:00+08:00"});
@@ -222,6 +242,7 @@ mod tests {
         let mut missing=payload;missing.as_object_mut().unwrap().remove("end");
         assert!(project(json!([conflict,deleted,entity("reverse","schedule",reverse),entity("missing","schedule",missing)])).courses.is_empty());
     }
+    // 验证截止是一个时点；起止间隔很长时仍能找到首次发生，并正确处理完成状态和窗口边界。
     #[test]
     fn task_deadlines_are_points_and_long_windows_keep_first_occurrence() {
         let from=midnight(date("2026-12-01").unwrap());let to=from+Duration::days(1);

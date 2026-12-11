@@ -7,6 +7,7 @@ pub use files::{BackupFiles, BackupWrite};
 #[error("{0}")]
 pub struct PlatformError(pub &'static str);
 impl From<std::io::Error> for PlatformError {
+    // 向平台文件调用方返回统一错误码，不传递底层 I/O 错误。
     fn from(_: std::io::Error) -> Self { Self("LOCAL_FILE_ERROR") }
 }
 

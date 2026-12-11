@@ -6,21 +6,29 @@ import { createApp, nextTick, ref, type App } from 'vue'
 import XxtReadProgressDialog from './XxtReadProgressDialog.vue'
 import { previewXxtSync, syncXxtNow } from './xxt-native'
 import type { XxtReadProgress } from './xxt-read-progress'
+// 提前创建学习通原生命令的测试替身，供模拟模块使用。
 const ipc = vi.hoisted(() => ({ invoke: vi.fn() }))
 const workspace = ref({ workspaceId: 'one' })
+// 替换工作区模块；获取函数只提供可切换的测试工作区。
 vi.mock('../../shared/state/workspace', () => ({ useWorkspace: () => ({ workspace }) }))
+// 替换原生接口；环境检测固定为原生，模拟通道的默认消息处理器为空操作。
 vi.mock('@tauri-apps/api/core', () => ({ isTauri: () => true, invoke: ipc.invoke, Channel: class { onmessage: (value: XxtReadProgress) => void = () => {} } }))
 let app: App
 let resolve: (value: unknown) => void
 let reject: (reason: unknown) => void
 let args: { operationId: string; onProgress: { onmessage: (value: XxtReadProgress) => void } }
+// 等待异步原生响应及紧接着的 Vue 渲染。
 async function settle() { await Promise.resolve(); await nextTick() }
+// 向当前测试通道发送一条带默认计数的进度，允许用例覆盖所需字段。
 function progress(patch: Partial<XxtReadProgress> = {}) {
   args.onProgress.onmessage({ operationId: args.operationId, sequence: 1, stage: 'assignments', coursesRead: 2, coursesTotal: 5, assignmentsRead: 4, examsRead: 1, noticesRead: 3, noticePagesRead: 2, cancellable: true, ...patch })
 }
+// 取得弹窗当前唯一的操作按钮，用于点击或核对状态。
 function button() { return document.querySelector('button')! }
+// 重置工作区，准备可手动结算的原生读取，并挂载进度弹窗。
 beforeEach(() => {
   workspace.value = { workspaceId: 'one' }
+  // 模拟原生命令：取消立即获准，读取则保存通道并等待用例决定结果。
   ipc.invoke.mockImplementation((command, parameters) => {
     if (command === 'cancel_xxt_read') return Promise.resolve(true)
     args = parameters
@@ -30,6 +38,7 @@ beforeEach(() => {
   const host = document.createElement('div'); document.body.append(host)
   app = createApp(XxtReadProgressDialog); app.mount(host)
 })
+// 卸载弹窗、清空页面，并还原原生调用和 DOM 测量替身。
 afterEach(() => { app.unmount(); document.body.innerHTML = ''; vi.restoreAllMocks(); ipc.invoke.mockReset() })
 it('opens immediately, shows actual progress and elapsed time, rejects overlap and closes only on resolution', async () => {
   vi.useFakeTimers()

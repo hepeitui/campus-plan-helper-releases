@@ -6,11 +6,15 @@ import { appUpdates } from './update-controller'
 import { useI18n } from '../../i18n'
 const { t } = useI18n()
 const state = appUpdates.state
+// 将下载、校验和安装视为进行中，防止用户重复发起安装。
 const installing = computed(() => ['downloading', 'verifying', 'installing'].includes(state.status))
+// 仅在 Android 上显示适用的安装权限和下载取消入口。
 const android = computed(() => state.platform === 'android')
+// 按平台和更新阶段生成继续、重试或确认安装的按钮文案。
 const action = computed(() => android.value
   ? ['ready', 'permission-required', 'installer-opened'].includes(state.status) ? t('updates.continue-install') : state.status === 'error' || state.status === 'cancelled' ? t('updates.retry-install') : t('updates.download-install')
   : state.status === 'error' ? t('updates.retry-exit-install') : t('updates.confirm-exit-install'))
+// 只在已知总字节数时计算整数下载百分比，并将显示值限制在 100%。
 const percentage = computed(() => state.total ? Math.min(100, Math.floor(state.downloaded / state.total * 100)) : undefined)
 </script>
 <template>

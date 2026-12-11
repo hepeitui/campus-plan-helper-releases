@@ -3,16 +3,22 @@
 // 覆盖跨年缓存、手动强刷、失败保留旧数据与常见节日合并，不把未发布年份视为全量失败。
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { emptyHolidaySyncState, holidaySourceUrls, loadHolidaySyncState, parseHolidayPayload, syncHolidaySources, type HolidaySyncState } from './holidays'
+// 提前创建可在浏览器与原生环境之间切换的请求替身。
 const native = vi.hoisted(() => ({ available: false, invoke: vi.fn() }))
+// 模拟原生接口模块；环境判断按用例配置选择传输路径。
 vi.mock('@tauri-apps/api/core', () => ({ isTauri: () => native.available, invoke: native.invoke }))
 const payload = JSON.stringify({ year: 2026, days: [
   { name: '国庆节', date: '2026-10-01', isOffDay: true },
   { name: '国庆节', date: '2026-10-10', isOffDay: false },
   { name: '无效日期', date: '2026-02-30', isOffDay: true },
 ] })
+// 用预备的节假日数据生成带 JSON 内容类型的新响应。
 const response = () => new Response(payload, { headers: { 'content-type': 'application/json' } })
+// 提供已启用、尚未填充数据的默认节假日状态。
 const enabled = (): HolidaySyncState => ({ ...emptyHolidaySyncState(), enabled: true })
+// 固定测试时钟并清空存储，默认从无原生接口的环境开始。
 beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(new Date('2026-11-28T09:00:00Z')); localStorage.clear(); native.available = false; native.invoke.mockReset() })
+// 恢复真实时钟和被替换的全局变量，避免污染其他用例。
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
 it('loads the published year without failing when next year is unpublished, excluding workdays and invalid dates', async () => {
   const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(response()).mockResolvedValue(new Response('', { status: 404 }))
@@ -59,6 +65,7 @@ it('uses real browser fetch for custom ICS and preserves custom URLs', async () 
   expect(() => parseHolidayPayload('BEGIN:VEVENT\nDTSTART:20260230\nSUMMARY:无效\nEND:VEVENT', url)).toThrow('未找到有效节假日日期')
 })
 it('throttles automatic success but forces manual requests and invalidates the cache when changing sources', async () => {
+  // 每次刷新都返回新的响应，便于只比较缓存与强刷的请求次数。
   const fetcher = vi.fn<typeof fetch>().mockImplementation(async () => response())
   let state = { ...enabled(), sourceUrl: 'https://example.edu/a.json' }
   state = await syncHolidaySources(state, fetcher)
@@ -91,6 +98,7 @@ it('refreshes a recent statutory-only default cache and keeps coincident festiva
   vi.setSystemTime(new Date('2020-09-30T09:00:00Z'))
   const sourceUrl = holidaySourceUrls()[0]!
   const state = { ...enabled(), sourceUrl, checkedSourceUrl: sourceUrl, lastCheckedAt: new Date().toISOString(), holidays: [{ date: '2020-10-01', name: '国庆节', source: sourceUrl }] }
+  // 模拟只含法定国庆节的来源，用来检查同日的中秋节是否另外保留。
   const fetcher = vi.fn<typeof fetch>().mockImplementation(async () => new Response(JSON.stringify({ days: [{ date: '2020-10-01', name: '国庆节', isOffDay: true }] })))
   const result = await syncHolidaySources(state, fetcher)
   expect(fetcher).toHaveBeenCalled()
@@ -103,6 +111,7 @@ it('refreshes a recent statutory-only default cache and keeps coincident festiva
 
 it('refreshes across New Year within the seven-day cache window', async () => {
   vi.setSystemTime(new Date('2026-12-31T09:00:00Z'))
+  // 根据所请求地址的年份生成对应元旦，模拟跨年的来源更新。
   const fetcher = vi.fn<typeof fetch>().mockImplementation(async input => {
     const year = String(input).slice(-9, -5)
     return new Response(JSON.stringify({ days: [{ date: `${year}-01-01`, name: '元旦', isOffDay: true }] }))

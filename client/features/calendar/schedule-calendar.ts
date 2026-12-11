@@ -6,7 +6,8 @@ import { t } from '../../i18n'
 import type { Schedule } from '../../shared/domain/workspace'
 import { ScheduleItem } from '../../shared/domain/planning'
 
-/** Occupancy intervals use half-open overlap; boundary markers use half-open points. */
+// 根据显示模式为有效日程生成占用块，或分别生成开始、结束标记。
+/** 占用区间按半开区间判断是否相交；边界标记按时间点是否落在半开范围内判断。 */
 export function scheduleCalendarEvents(schedules: Schedule[], options: { range?: { start: string; end: string }; boundariesOnly?: boolean } = {}): EventInput[] {
   const from = options.range ? DateTime.fromISO(options.range.start, { zone: 'Asia/Shanghai' }).toMillis() : -Infinity
   const to = options.range ? DateTime.fromISO(options.range.end, { zone: 'Asia/Shanghai' }).toMillis() : Infinity

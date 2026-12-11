@@ -2,7 +2,7 @@
 *.bat text eol=crlf
 *.cmd text eol=crlf
 
-# Third-party upstream resources are not part of this project's language statistics.
+# 项目的语言统计不纳入从上游引入的第三方资源。
 src-tauri/school-adapters/resources/** linguist-vendored
 src-tauri/school-adapters/index/** linguist-vendored
 client/features/import/school-login-catalog.json linguist-vendored

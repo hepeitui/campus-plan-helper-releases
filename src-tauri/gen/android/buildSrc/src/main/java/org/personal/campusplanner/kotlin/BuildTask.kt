@@ -11,6 +11,7 @@ import javax.inject.Inject
 import org.gradle.process.ExecOperations
 
 abstract class BuildTask : DefaultTask() {
+    // 由 Gradle 注入进程执行服务，供任务启动 Tauri CLI。
     @get:Inject
     abstract val execOperations: ExecOperations
 
@@ -23,6 +24,7 @@ abstract class BuildTask : DefaultTask() {
     @Input
     var release: Boolean? = null
 
+    // 执行 Rust 构建任务；若 Windows 上首次调用失败，尝试带扩展名的 npm。
     @TaskAction
     fun assemble() {
         val executable = """npm""";
@@ -30,7 +32,7 @@ abstract class BuildTask : DefaultTask() {
             runTauriCli(executable)
         } catch (e: Exception) {
             if (Os.isFamily(Os.FAMILY_WINDOWS)) {
-                // Try different Windows-specific extensions
+                // 尝试 Windows 专用的不同文件扩展名
                 val fallbacks = listOf(
                     "$executable.exe",
                     "$executable.cmd",
@@ -53,6 +55,7 @@ abstract class BuildTask : DefaultTask() {
         }
     }
 
+    // 根据 Gradle 任务输入组装 CLI 参数，在工程根目录构建指定目标架构。
     fun runTauriCli(executable: String) {
         val rootDirRel = rootDirRel ?: throw GradleException("rootDirRel cannot be null")
         val target = target ?: throw GradleException("target cannot be null")

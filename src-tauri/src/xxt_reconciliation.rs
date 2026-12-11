@@ -7,21 +7,23 @@ use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 
 const ISSUER: &str = "https://i.chaoxing.com";
+// 将来源账号或记录标识转换为与导入绑定一致的 SHA-256 十六进制摘要。
 fn hash(value: &str) -> String { format!("{:x}", Sha256::digest(value.as_bytes())) }
+// 仅从无版本冲突且未删除的实体中取出对象格式的数据。
 fn live(entity: &Entity) -> Option<&Value> {
     if entity.versions.len() != 1 || entity.versions[0].deleted { return None; }
     entity.versions[0].payload.as_ref().filter(|value| value.is_object())
 }
 
-/// Only callers holding a successful, exhaustive raw read may supply its completed
-/// categories. Date/eligibility filtering must happen after this reconciliation.
-/// Absence retires a local task; it does not assert submission on the platform.
+/// 只有成功完整读取原始数据的调用方，才能传入已完整读取的分类。
+/// 按日期或资格筛选记录，必须在本次对账之后进行。
+/// 来源记录缺失时将本地任务标为完成，但不代表该任务已在平台提交。
 pub fn reconcile_missing(workspace: &Workspace, snapshot: &XxtSnapshot, complete_categories: &[String], commands: &mut Vec<Command>) -> usize {
     let selected: HashSet<&str> = complete_categories.iter().map(String::as_str)
         .filter(|category| matches!(*category, "assignments" | "exams" | "notices")).collect();
     if selected.is_empty() || snapshot.account_key.trim().is_empty() { return 0; }
     let account = hash(&format!("{ISSUER}:{}", snapshot.account_key));
-    // Keep raw identities, including old and undated records: neither means gone.
+    // 保留原始记录的标识；记录较早或没有日期，都不代表记录已消失。
     let present: HashSet<(&str, &str)> = snapshot.records.iter()
         .map(|record| (record.category.as_str(), record.id.as_str())).collect();
     let entities: HashMap<&str, &Entity> = workspace.entities.iter().map(|entity| (entity.id.as_str(), entity)).collect();

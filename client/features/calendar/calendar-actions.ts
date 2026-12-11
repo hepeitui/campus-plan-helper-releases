@@ -8,6 +8,7 @@ import type { Row } from '../../shared/state/workspace'
 
 export type TaskRange = { date?: string | null; start?: string | null; due?: string | null }
 export type CalendarMutation = { command: Command; revision: number }
+// 将日历点击或拖选的起止值转换成新建任务的表单初值，并保留缺失的截止时间。
 export function calendarTaskRange(start: string, end?: string, allDay = false): TaskRange {
   const from = DateTime.fromISO(start, { zone: 'Asia/Shanghai' }).setZone('Asia/Shanghai')
   if (!from.isValid) throw new Error(t('calendar.errors.invalid-date'))
@@ -16,6 +17,7 @@ export function calendarTaskRange(start: string, end?: string, allDay = false): 
   if (due && (!due.isValid || due < from)) throw new Error(t('calendar.errors.invalid-end'))
   return { date: from.toISODate()!, start: from.toISO()!, due: due?.toISO() ?? null }
 }
+// 为选中的那次课生成取消命令；若关联的课程例外已变化，则拒绝用旧数据取消。
 export function cancelCourseOccurrence(occurrence: CourseOccurrence, exception: Row | undefined, newId: string): CalendarMutation {
   if (occurrence.exceptionId && (!exception || exception.entity.id !== occurrence.exceptionId || exception.entity.kind !== 'course_exception')) throw new Error(t('calendar.errors.exception-changed'))
   if (occurrence.occurrenceKind === 'extra') {

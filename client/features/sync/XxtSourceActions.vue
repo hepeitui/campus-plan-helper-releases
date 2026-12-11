@@ -24,6 +24,7 @@ const withDefaultReminders = ref(true)
 const automation = ref<XxtAutomationStatus | null>(null)
 const android = /Android/i.test(navigator.userAgent)
 const windows = /Windows/i.test(navigator.userAgent)
+// 把原生返回的后台运行状态映射为本地化标签。
 const backgroundLabels = computed(() => ({ disabled: t('xxt.background-state.disabled'), scheduled: t('xxt.background-state.scheduled'), running: t('xxt.background-state.running'), restricted: t('xxt.background-state.restricted'), needs_login: t('xxt.background-state.needs-login') }))
 const savedNotes = ref<string[]>([])
 const automatic = ref(false)
@@ -37,13 +38,18 @@ const refreshFeedback = ref<{ message: string; error: boolean } | null>(null)
 let disposed = false
 let epoch = 0
 let unlisten: UnlistenFn | undefined
+// 判断定期读取间隔是否为 30 到 1440 分钟之间的整数。
 const validInterval = computed(() => Number.isInteger(interval.value) && interval.value >= 30 && interval.value <= 1440)
 let readVersion = 0
+// 使在途读取失效，并清除本次定期读取选择、读取反馈和保存备注。
 function invalidate() { ++readVersion; automatic.value = false; readFeedback.value = null; savedNotes.value = [] }
 let statusVersion = 0
 let activeRefresh: { workspaceId: string; manual: boolean } | undefined
+// 读取范围或默认提醒发生变化时，立即使原选择下的读取失效。
 watch([categories, withDefaultReminders], invalidate, { deep: true, flush: 'sync' })
+// 工作区修订变化时，使基于旧修订的读取失效。
 watch(() => workspace.value?.workspaceRevision, invalidate, { flush: 'sync' })
+// 切换工作区时清除凭据输入和旧反馈，取消尚未完成的登录，再读取新工作区状态。
 watch(() => workspace.value?.workspaceId, () => {
   ++epoch
   activeRefresh = undefined; refreshPending.value = false; refreshFeedback.value = null
@@ -53,6 +59,7 @@ watch(() => workspace.value?.workspaceId, () => {
   invalidate(); status.value = emptyXxtStatus(); automation.value = null; notice.value = ''; busy.value = revoking.value
   void reloadStatus()
 }, { flush: 'sync' })
+// 独占执行一次原生操作，使旧状态刷新失效，并按当前工作区处理操作结果。
 async function run(action: (current: () => boolean) => Promise<void>) {
   if (busy.value || !available) return
   ++statusVersion
@@ -60,20 +67,23 @@ async function run(action: (current: () => boolean) => Promise<void>) {
   busy.value = true; notice.value = ''
   const token = epoch
   const workspaceId = workspace.value?.workspaceId
+  // 检查该操作是否仍属于当前工作区，且组件未卸载。
   const current = () => !disposed && token === epoch && workspace.value?.workspaceId === workspaceId
   try { await action(current) }
   catch (error) { if (current()) notice.value = isXxtReadCancelled(error) ? t('xxt.feedback.read-cancelled') : t('xxt.feedback.operation-failed', { error: String(error) }) }
   finally { if (current()) busy.value = false }
 }
+// 只将当前工作区且不早于当前修订的保存结果通知父组件。
 function persisted(result: XxtSyncResult) {
   if (disposed || !workspace.value || result.workspace.workspaceId !== workspace.value.workspaceId || result.workspace.workspaceRevision < workspace.value.workspaceRevision) return false
   status.value = result.status
   emit('imported', result.workspace)
   return true
 }
+// 从表单读取凭据以兼容静默自动填充，并按记住登录的选择保留或清空密码输入。
 async function connect(event: Event) {
   if (busy.value || !available) return
-  // Autofill can update controls without emitting Vue's input event.
+  // 自动填充可能更改控件的值，却不触发 Vue 的 input 事件。
   const form = event.currentTarget as HTMLFormElement
   const accountInput = form.elements.namedItem('account') as HTMLInputElement
   const passwordInput = form.elements.namedItem('password') as HTMLInputElement
@@ -101,6 +111,7 @@ async function connect(event: Event) {
     })
   } finally { if (token === epoch) { if (!remember.value) password.value = ''; loggingIn.value = false } }
 }
+// 请求取消本机正在进行的登录，并阻止迟到的登录结果更新界面。
 async function cancelLogin() {
   if (!loggingIn.value || revoking.value) return
   const token = ++epoch; if (!remember.value) password.value = ''; loggingIn.value = false
@@ -112,6 +123,7 @@ async function cancelLogin() {
     if (!disposed && token === epoch) loginFeedback.value = { message: t('xxt.feedback.cancel-login-failed'), error: true }
   } finally { if (!disposed) { revoking.value = false; busy.value = false } }
 }
+// 按选定范围先预览再加入，保存成功后统计任务变化并显示备注。
 async function read() {
   if (!validInterval.value || !workspace.value) return
   await run(async current => {
@@ -124,6 +136,7 @@ async function read() {
     const enableAutomatic = automatic.value
     const minutes = interval.value
     const before = new Map(workspace.value!.entities.filter(entity => entity.kind === 'task').map(entity => [entity.id, { revision: entity.revision, deleted: entity.versions.every(version => version.deleted) }]))
+    // 检查读取所用的工作区、修订、范围和提醒选项是否仍有效。
     const currentRead = () => current() && version === readVersion && workspace.value?.workspaceId === workspaceId && workspace.value?.workspaceRevision === revision && selected.join(',') === categories.value.join(',') && reminders === withDefaultReminders.value
     let applying = false
     readFeedback.value = { message: t('xxt.feedback.reading-unsaved'), error: false }
@@ -155,6 +168,7 @@ async function read() {
     }
   })
 }
+// 保存定期读取开关和当前间隔，更新账户状态而不导入记录。
 async function configure(enabled: boolean) {
   await run(async current => {
     const value = await configureXxtSync(enabled, interval.value)
@@ -163,6 +177,7 @@ async function configure(enabled: boolean) {
     notice.value = enabled ? t('xxt.feedback.automatic-saved') : t('xxt.feedback.automatic-stopped')
   })
 }
+// 撤销学习通连接，使在途操作失效，并在确认断开后清空凭据输入。
 async function disconnect() {
   if (!available || revoking.value || disposed) return
   const token = ++epoch
@@ -189,6 +204,7 @@ async function disconnect() {
     }
   }
 }
+// 更新账户和设备自动化状态；手动刷新可接替自动刷新，并单独显示反馈。
 async function reloadStatus(manual = false) {
   const workspaceId = workspace.value?.workspaceId
   if (!available || busy.value || !workspaceId || (activeRefresh?.workspaceId === workspaceId && (!manual || activeRefresh.manual))) return
@@ -197,6 +213,7 @@ async function reloadStatus(manual = false) {
   if (manual) { refreshPending.value = true; refreshFeedback.value = null }
   const version = ++statusVersion
   const token = epoch
+  // 确认刷新响应仍是当前工作区的最新请求，且没有被其他操作接替。
   const current = () => !disposed && !busy.value && version === statusVersion && token === epoch && workspace.value?.workspaceId === workspaceId
   try {
     const value = await xxtSyncStatus()
@@ -217,6 +234,7 @@ async function reloadStatus(manual = false) {
     if (activeRefresh === request) { activeRefresh = undefined; refreshPending.value = false }
   }
 }
+// 修改当前工作区的一项设备自动化设置；启用后台读取前检查已保存的授权与会话。
 async function configureAutomation(key: keyof XxtAutomationSettings, event: Event) {
   const workspaceId = workspace.value?.workspaceId
   const enabled = requestedChecked(event, automation.value?.settings[key] ?? false)
@@ -230,21 +248,26 @@ async function configureAutomation(key: keyof XxtAutomationSettings, event: Even
     if (current()) automation.value = value
   })
 }
+// 将用户选择的登录时启动开关交给原生端保存，再采用返回的状态。
 async function launch(event: Event) {
   const enabled = requestedChecked(event, automation.value?.launchAtLogin ?? false)
   await run(async current => { const value = await setXxtLaunchAtLogin(enabled); if (current()) automation.value = value })
 }
+// 取出用户想设置的勾选值，同时把控件恢复为原生端已确认的值。
 function requestedChecked(event: Event, authoritative: boolean) {
   const input = event.currentTarget as HTMLInputElement
   const desired = input.checked
   input.checked = authoritative
   return desired
 }
+// 页面可见时重新读取本机状态，以响应重新聚焦或恢复显示。
 function resume() { if (document.visibilityState === 'visible') void reloadStatus() }
+// 挂载后加载初始状态，并监听页面恢复与原生同步更新事件。
 onMounted(() => {
   void reloadStatus()
   document.addEventListener('visibilitychange', resume)
   window.addEventListener('focus', resume)
+  // 收到原生同步事件时，只采用当前工作区且修订未过期的状态。
   if (available) void listen<XxtSyncResult>('xxt-sync-updated', event => {
     const value = event.payload
     if (!disposed && !revoking.value && workspace.value?.workspaceId === value.workspace.workspaceId && value.workspace.workspaceRevision >= workspace.value.workspaceRevision) status.value = value.status
@@ -252,6 +275,7 @@ onMounted(() => {
     if (!disposed) notice.value = t('xxt.feedback.listener-unavailable', { error: String(error) })
   })
 })
+// 卸载前解除事件监听、清空凭据输入，并取消仍在进行的登录。
 onBeforeUnmount(() => { document.removeEventListener('visibilitychange', resume); window.removeEventListener('focus', resume); account.value = ''; password.value = ''; if (loggingIn.value) void cancelXxtLogin().catch(() => {}); disposed = true; ++epoch; unlisten?.() })
 </script>
 

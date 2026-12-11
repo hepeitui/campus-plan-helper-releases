@@ -1,12 +1,14 @@
 // 学习通考试列表解析：从表格结构提取只读考试记录、来源状态和可识别的时间信息。
 // 静态校验链接与字段，不跟随操作链接，不把未知时间或关闭状态推断为本人完成。
-//! Read-only table contract from Cooanyh/chaoxing-list; never follows operation links.
+//! Read-only table contract from Cooanyh/chaoxing-list; 不跟随任何操作链接。
 use std::collections::HashSet;
 use scraper::{Html, Selector, ElementRef};
 use url::Url;
 use crate::xxt_client::XxtRecord;
 pub const EXAM_LIST: &str = "https://mooc1.chaoxing.com/exam-ans/exam/test/examcode/examlist?edition=1&nohead=0&fid=";
+// 编译考试表格的固定 CSS 选择器；无效表达式属于代码错误。
 fn selector(s: &str) -> Selector { Selector::parse(s).expect("static selector") }
+// 合并表格元素及其子元素的文本，并将空白折叠成单个空格。
 fn text(e: ElementRef<'_>) -> String {
     let mut result = String::new();
     for fragment in e.text() {
@@ -17,7 +19,9 @@ fn text(e: ElementRef<'_>) -> String {
     }
     result
 }
+// 构造格式不受支持的错误，提醒调用方不要用此结果更新数据。
 fn error() -> String { "XXT_FORMAT_UNSUPPORTED: 考试列表结构或分页未知，未修改数据".into() }
+// 仅从已知格式的静态操作属性中提取字符串参数，不执行脚本。
 fn literal_go(raw: &str) -> Option<&str> {
     let raw = raw.trim().strip_prefix("return ").unwrap_or(raw.trim());
     let raw = raw.strip_prefix("go(")?.trim_start();
@@ -34,27 +38,31 @@ fn literal_go(raw: &str) -> Option<&str> {
     if !matches!(tail.trim(), ")" | ");" | ");return false;" | "); return false;") { return None; }
     Some(value)
 }
+// 从列表链接参数提取课程、班级和考试编号，组成稳定标识，不访问链接。
 fn ids(raw: &str) -> Result<String,String> {
     let outer = Url::parse(raw).or_else(|_| Url::parse("https://mooc1.chaoxing.com").unwrap().join(raw)).map_err(|_| error())?;
     let params: std::collections::HashMap<_,_> = outer.query_pairs().into_owned().collect();
     let refer = params.get("refer").ok_or_else(error)?;
     let inner = Url::parse(refer).or_else(|_| outer.join(refer)).map_err(|_| error())?;
     let q: std::collections::HashMap<_,_> = inner.query_pairs().into_owned().collect();
+    // 只接受非空的纯数字编号作为考试标识的组成部分。
     let valid = |s: &&String| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
     let exam = q.get("examId").filter(valid).ok_or_else(error)?;
     let course = q.get("courseId").or_else(|| params.get("moocId")).filter(valid).ok_or_else(error)?;
     let class = q.get("classId").or_else(|| params.get("clazzid")).filter(valid).ok_or_else(error)?;
     Ok(format!("{course}:{class}:{exam}"))
 }
+// 将带完整日期的考试时间转成东八区时间；没有匹配项就保留为未知。
 fn time(raw: &str) -> Result<Option<String>,String> {
     static PATTERN: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"\d{4}-\d{1,2}-\d{1,2}\s+\d{1,2}:\d{2}(?::\d{2})?").unwrap());
     let Some(found) = PATTERN.find(raw) else { return Ok(None) };
     let value = chrono::NaiveDateTime::parse_from_str(found.as_str(), "%Y-%m-%d %H:%M:%S").or_else(|_| chrono::NaiveDateTime::parse_from_str(found.as_str(), "%Y-%m-%d %H:%M")).map_err(|_| error())?;
     Ok(Some(format!("{}+08:00", value.format("%Y-%m-%dT%H:%M:%S"))))
 }
+// 校验考试列表结构与分页完整性，再提取稳定标识、起止时间和作答状态。
 pub fn parse_exams(body: &str) -> Result<Vec<XxtRecord>,String> {
     let doc = Html::parse_document(body);
-    // Only the observed, truly empty page placeholder is known to be complete.
+    // 只有实际观察到的空列表占位提示，才能确认列表确实为空且已完整读取。
     for page in doc.select(&selector("[class*='pagin'], [class*='page'], [id*='pagin'], [id*='page'], [data-total], [data-page], [rel~='next']")) {
         if page.value().name() != "div" || page.value().attr("class") != Some("page")
             || page.value().attr("id").is_some()
@@ -66,7 +74,7 @@ pub fn parse_exams(body: &str) -> Result<Vec<XxtRecord>,String> {
     let tables: Vec<_> = doc.select(&selector("table.dataTable")).collect();
     if tables.len() != 1 { return Err(error()); }
     let table = tables[0]; let rows = selector("tr"); let cells = selector("td");
-    // Semantic slots: number, title, time, duration, status, answer, score, mode, operation.
+    // 按列的含义分配位置：编号、考试名称、考试时间、时长、考试状态、作答状态、分数、方式和操作。
     let headers: Vec<_> = table.select(&selector("th")).map(text).collect();
     if !matches!(headers.len(), 9 | 10) { return Err(error()); }
     let mut columns = [None; 10];
@@ -88,6 +96,7 @@ pub fn parse_exams(body: &str) -> Result<Vec<XxtRecord>,String> {
             continue;
         }
         if td.len() != headers.len() { return Err(error()); }
+        // 根据已验证的列名映射取单元格，不依赖表格的列顺序。
         let cell = |slot: usize| td[columns[slot].expect("validated header")];
         let title = text(cell(1)); if title.is_empty() { return Err(error()); }
         let links: Vec<_> = cell(8).select(&selector("[onclick]")).filter_map(|a| a.value().attr("onclick")).collect();
@@ -113,6 +122,7 @@ pub fn parse_exams(body: &str) -> Result<Vec<XxtRecord>,String> {
 mod tests {
     use super::*;
     const TABLE: &str = include_str!("../tests/fixtures/xxt/exam-table.synthetic.html");
+    // 验证考试标识不随排期变化、起止时间规范化，且记录不保留操作链接。
     #[test] fn normalized_stable_identity_and_times() {
         let items = parse_exams(TABLE).unwrap(); let a = &items[0];
         assert_eq!(a.id,"10:20:30"); assert_eq!(a.start.as_deref(),Some("2026-12-01T09:00:00+08:00"));
@@ -122,6 +132,7 @@ mod tests {
         assert_ne!(a.id,other[0].id);
         assert_eq!(a.id,parse_exams(&TABLE.replace("2026-12-01","2026-12-02")).unwrap()[0].id);
     }
+    // 验证缺失起始或结束时间时只保留有依据的一端，不补全年份。
     #[test] fn absent_endpoint_is_not_fabricated() {
         let start = parse_exams(&TABLE.replace(" 至 2026-12-01 11:00"," 至 未定")).unwrap();
         assert!(start[0].start.is_some()); assert!(start[0].due.is_none());
@@ -130,10 +141,12 @@ mod tests {
         let unknown = parse_exams(&TABLE.replace("2026-12-01","12-01")).unwrap();
         assert!(unknown[0].start.is_none()); assert!(unknown[0].due.is_none());
     }
+    // 验证无效时间、重复考试、不完整分页和未知表格都被拒绝。
     #[test] fn unsupported_and_incomplete_pages_fail_closed() {
         for html in ["","<html>用户登录</html>","<html>验证码</html>","<table class='dataTable'>暂无考试</table>"] { assert!(parse_exams(html).is_err()); }
         for html in [TABLE.replace("examId%3D30","taskrefId%3D30"),TABLE.replace("<td>120分钟</td>",""),TABLE.replace("2026-12-01 11:00","2026-02-30 11:00"),format!("{TABLE}<a class='pagination'>下一页</a>"),TABLE.replace("</tbody>",&format!("{} </tbody>",TABLE.split("<tbody>").nth(1).unwrap().split("</tbody>").next().unwrap()))] { assert!(parse_exams(&html).is_err()); }
     }
+    // 验证合法空表可读，作答状态与考试是否关闭分别记录。
     #[test] fn structured_synthetic_empty_and_source_state() {
         let empty = TABLE.split("<tbody>").next().unwrap().to_owned() + "<tbody></tbody></table>";
         assert!(parse_exams(&empty).unwrap().is_empty());
@@ -149,6 +162,7 @@ mod tests {
         }
         assert_eq!(parse_exams(&TABLE.replace("未完成", "未提交（已完成部分）")).unwrap()[0].source_completed, None);
     }
+    // 验证十列考试表可按列名解析，只有已知的空分页占位才被接受。
     #[test] fn observed_ten_column_contract_and_empty_page() {
         let html = include_str!("../tests/fixtures/xxt/exam-table-ten-columns.synthetic.html");
         let items = parse_exams(html).unwrap();
@@ -175,6 +189,7 @@ mod tests {
             .replace("<td>尚未开始</td><td>未开始</td>", "<td>未开始</td><td>尚未开始</td>");
         assert!(parse_exams(&reordered).unwrap()[0].notes.contains("考试状态：未开始"));
     }
+    // 验证仅静态且格式符合预期的操作属性可作为考试标识来源。
     #[test] fn go_accepts_only_static_verified_arguments() {
         for raw in ["go('url')", "go('url','0')", "go( 'url' , '0' );", "go(\"url\", \"0\")"] {
             assert_eq!(literal_go(raw), Some("url"));

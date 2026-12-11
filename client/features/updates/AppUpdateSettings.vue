@@ -6,7 +6,9 @@ import { appUpdates } from './update-controller'
 import { useI18n } from '../../i18n'
 const { t } = useI18n()
 const state = appUpdates.state
+// 在检查、下载、校验或安装进行时禁用手动检查按钮。
 const busy = computed(() => ['checking', 'downloading', 'verifying', 'installing'].includes(state.status))
+// 挂载时先初始化控制器，再向原生端刷新 Android 更新状态。
 onMounted(() => { void appUpdates.initialize().then(() => appUpdates.refresh()) })
 </script>
 <template>

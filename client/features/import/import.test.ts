@@ -14,21 +14,25 @@ import type { Workspace, Command } from '../../shared/domain/contracts'
 import { t } from '../../i18n'
 Object.defineProperty(globalThis, 'crypto', { value: webcrypto, configurable: true })
 const semester: Semester = { id: 'semester-test', name: 'Synthetic test semester', timezone: 'Asia/Shanghai', week1Monday: '2026-09-07', weekCount: 16, sections: [{ section: 1, start: '08:00', end: '08:50' }, { section: 2, start: '09:00', end: '09:50' }] }
-const workspace = (): Workspace => ({ workspaceId: '8d477aad-54c9-41d4-9709-30274853b469', workspaceRevision: 0, deviceId: 'test-device', entities: [], settings: { cloudEnabled: false, xxtEnabled: false } })
+// 为每次导入测试创建独立的空工作区，避免课程记录相互影响。
+const workspace = (): Workspace => ({ workspaceId: '8d477aad-54c9-41d4-9709-30274853b469', workspaceRevision: 0, deviceId: 'test-device', entities: [], settings: { xxtEnabled: false } })
 const mapping: ColumnMapping = { title: 0, weekday: 1, startSection: 2, endSection: 3, weeks: 4 }
 const options = { sourceKey: 'synthetic-fixture' }
-// File-compatible fixture avoids browser-specific File.arrayBuffer support in jsdom.
+// 使用兼容 File 的测试样本，避免依赖 jsdom 对 File.arrayBuffer 的支持。
 function file(name: string, body: string | Uint8Array): File {
   const bytes = typeof body === 'string' ? new TextEncoder().encode(body) : body
+  // 模拟文件的两个读取方法：一个解码为文本，一个返回独立的字节缓冲区。
   return { name, size: bytes.length, text: async () => new TextDecoder().decode(bytes), arrayBuffer: async () => bytes.slice().buffer } as File
 }
+// 将草稿命令写入测试工作区，模拟保存后的状态供重导比对。
 function apply(target: Workspace, commands: Command[]) {
   for (const command of commands) {
     target.entities = target.entities.filter(entity => entity.id !== command.id)
     target.entities.push({ id: command.id, kind: command.kind, revision: 1, versions: [{ versionId: 'test:1', clock: { test: 1 }, deleted: command.deleted, payload: command.payload }] })
   }
 }
-// Entirely synthetic OOXML package, not an authenticated school sample.
+// OOXML 文件包完全由测试构造，不是从登录后的教务系统获取的样本。
+// 构造最小 XLSX 样本，可选添入公式来检验拒绝行为。
 function workbook(formula = false): Uint8Array {
   const cells = [['title', 'weekday', 'start', 'end', 'weeks'], ['Test course', '2', '1', '2', '1-8周(单)']]
   const sheet = `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>${cells.map((row, r) => `<row r="${r + 1}">${row.map((value, c) => `<c r="${String.fromCharCode(65 + c)}${r + 1}" t="inlineStr">${formula && r === 1 && c === 0 ? '<f>HYPERLINK("https://invalid.test")</f>' : ''}<is><t>${value}</t></is></c>`).join('')}</row>`).join('')}</sheetData></worksheet>`
@@ -39,9 +43,9 @@ function workbook(formula = false): Uint8Array {
     'xl/_rels/workbook.xml.rels': strToU8('<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>'),
     'xl/worksheets/sheet1.xml': strToU8(sheet),
   }
-  // jsdom's Uint8Array and Node's TextEncoder output belong to different realms.
-  // fflate detects ZIP files with instanceof Uint8Array; normalize each entry,
-  // otherwise it treats bytes as a directory and loses the OOXML part paths.
+  // jsdom 的 Uint8Array 和 Node 的 TextEncoder 输出来自不同的 JavaScript 执行环境。
+  // fflate 用 instanceof Uint8Array 判断 ZIP 条目是否为文件，因此要统一每个条目的类型，
+  // 否则会把字节数据当成目录，导致 OOXML 部件的路径丢失。
   return zipSync(Object.fromEntries(Object.entries(entries).map(([name, bytes]) => [name, Uint8Array.from(bytes)])))
 }
 describe('offline import consumer behavior (synthetic fixtures)', () => {
@@ -64,7 +68,7 @@ describe('offline import consumer behavior (synthetic fixtures)', () => {
   })
   it('reads synthetic XLSX and rejects formulas before cached values are imported', async () => {
     const bytes = workbook()
-    // read-excel-file browser uses FileReader, so use an actual Blob/File here.
+    // read-excel-file 的浏览器版本使用 FileReader，因此这里传入真正的 Blob/File 对象。
     const input = await readImportFile(new File([Uint8Array.from(bytes).buffer], 'synthetic-test.xlsx'))
     expect(input.rows[0]![0]).toBe('Test course')
     await expect(readImportFile(file('formula.xlsx', workbook(true)))).rejects.toThrow(t('import.errors.formula-workbook'))
@@ -243,6 +247,7 @@ describe('offline import consumer behavior (synthetic fixtures)', () => {
     expect(preview.draft).toBeNull()
   })
   it('shares HTML grid source times and preserves identity when source times are corrected', async () => {
+    // 生成包含可调开课时间的 HTML 网格，用于比较作息更正前后的导入。
     const html = (start: string) => `<table><tr><td>资料</td></tr></table><table><tr><th>时间</th><th>星期一</th><th>星期二</th></tr><tr><td>第9-10节</td><td>晚课<br>无标签名字<br>1-16周<br>${start}-20:35</td><td></td></tr></table>`
     const input = await readImportFile(file('grid.html', html('19:00')))
     const target = workspace()
@@ -262,6 +267,7 @@ describe('offline import consumer behavior (synthetic fixtures)', () => {
   })
   it('uses sibling single-section schedules but never splits a combined interval', async () => {
     const grid = [['节次', '星期一', '星期二'], ['第9-10节', '晚课\n1-16周', '']]
+    // 将同一课表与不同的同页作息搭配，模拟用户读取教务表格。
     const capture = (schedule: string[][]) => readSchoolTable({ status: 'manual_mapping_required', origin: 'https://school.test', tables: [schedule, grid] })
     const good = await buildImportPreview(capture([['第9节', '19:00-19:45'], ['第10节', '19:50-20:35']]), {}, { ...semester, sections: [] }, workspace(), options)
     expect(good.errors).toEqual([])
@@ -356,6 +362,7 @@ describe('offline import consumer behavior (synthetic fixtures)', () => {
     }
   })
   it('keeps protocol reimport identity when matching source grid times change', async () => {
+    // 保持协议课程不变，仅修改匹配网格的时间来构造重导输入。
     const capture = (start: string) => readSchoolTable({ status: 'manual_mapping_required', origin: 'https://school.test', protocolData: { kbList: [{ kcm: '数学', xqj: '1', jcs: '1-2', zcd: '1-16' }] }, tables: [
       [['节次', '星期一', '星期二'], ['第1-2节', `数学\n1-16周\n${start}-10:05`, '']],
     ] })

@@ -12,7 +12,9 @@ const MAX:usize=crate::backup::format::MAX_BODY_BYTES;
 pub struct BackupWrite {pub file_name:String,pub local_path:Option<String>}
 pub struct BackupFiles {app:tauri::AppHandle,root:PathBuf}
 impl BackupFiles {
+    // 建立记录包文件入口，保留应用句柄及 Android 暂存文件所用的根目录。
     pub fn new(app:tauri::AppHandle,root:PathBuf)->Self {Self{app,root}}
+    // 验证记录包大小后让用户选择保存位置，核对写入内容并区分保存与取消。
     pub async fn save(&self,workspace_id:uuid::Uuid,bytes:&[u8])->Result<Option<BackupWrite>,PlatformError> {
         validate(bytes)?;
         let name=format!("{}-{}.cplbackup",workspace_id,chrono::Utc::now().format("%Y%m%dT%H%M%SZ"));
@@ -42,6 +44,7 @@ impl BackupFiles {
             Ok(Some(BackupWrite{file_name:destination.file_name().ok_or(PlatformError("BACKUP_FILE_ERROR"))?.to_string_lossy().into_owned(),local_path:Some(destination.to_string_lossy().into_owned())}))
         }
     }
+    // 读取用户选中的记录包并限制大小；Android 只接收私有暂存目录中的文件。
     pub async fn open(&self)->Result<Option<Vec<u8>>,PlatformError> {
         #[cfg(target_os="android")]
         {
@@ -69,7 +72,8 @@ impl BackupFiles {
         {use tauri_plugin_dialog::DialogExt;let picker=self.app.dialog().file().add_filter("Campus record package",&["cplbackup"]);let path=tauri::async_runtime::spawn_blocking(move||picker.blocking_pick_file()).await.map_err(|_|PlatformError("BACKUP_FILE_ERROR"))?;match path {None=>Ok(None),Some(path)=>{let bytes=bounded(&path.into_path().map_err(|_|PlatformError("BACKUP_FILE_ERROR"))?)?;validate(&bytes)?;Ok(Some(bytes))}}}
     }
 }
+// 读取文件前后都检查大小，避免超限文件在读取过程占用过多内存。
 fn bounded(path:&std::path::Path)->Result<Vec<u8>,PlatformError>{let file=std::fs::File::open(path)?;if file.metadata()?.len()>MAX as u64{return Err(PlatformError("BACKUP_TOO_LARGE"));}let mut bytes=Vec::new();file.take((MAX+1) as u64).read_to_end(&mut bytes)?;if bytes.len()>MAX{return Err(PlatformError("BACKUP_TOO_LARGE"));}Ok(bytes)}
-// Semantic validation belongs to the bounded transfer decoder; legacy magic is
-// allowed through here so runtime can return an explicit unsupported-format error.
+// 只检查记录包字节非空且未超限，格式与内容留给解码器校验。
+// 解码器区分无效记录包与不再支持的旧加密备份。
 fn validate(bytes:&[u8])->Result<(),PlatformError>{if bytes.is_empty()||bytes.len()>MAX{return Err(PlatformError("TRANSFER_FORMAT_INVALID"));}Ok(())}

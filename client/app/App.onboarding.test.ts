@@ -28,37 +28,54 @@ interface WorkspaceTestState {
   resolve: (...args: unknown[]) => unknown
   adopt: (...args: unknown[]) => unknown
 }
+// 在模块模拟初始化前创建共享的工作区、原生状态和调用记录。
 const mocks = vi.hoisted(() => ({
   state: undefined as WorkspaceTestState | undefined,
   refresh: vi.fn(), save: vi.fn(), resolve: vi.fn(), adopt: vi.fn(), native: false, load: vi.fn(), automation: vi.fn(),
 }))
+// 替换工作区模块；useWorkspace 返回当前用例注入的响应式状态。
 vi.mock('../shared/state/workspace', () => ({ useWorkspace: () => {
   if (!mocks.state) throw new Error('Workspace test state is not initialized')
   return mocks.state
 } }))
+// 替换 Tauri 边界：isTauri 读取测试开关，invoke 拒绝未预期的原生调用。
 vi.mock('@tauri-apps/api/core', () => ({ isTauri: () => mocks.native, invoke: vi.fn(() => { throw new Error('Unexpected native IPC') }) }))
+// 保留原生模块的其他导出，只让工作区读取使用用例配置的结果。
 vi.mock('../shared/native', async importOriginal => {
   const original = await importOriginal<typeof Native>()
   return { ...original, loadWorkspace: mocks.load }
 })
+// 用可观察的替身读取学习通自动化状态，测试不依赖原生端。
 vi.mock('../features/sync/xxt-native', () => ({ xxtAutomationStatus: mocks.automation }))
+// 模拟订阅完成；返回的注销函数无需移除真实监听。
 vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn(async () => () => {}) }))
+// 让同步模块的刷新返回空结果，不访问真实数据源。
 vi.mock('../features/sync/refresh', () => ({ refreshSources: vi.fn(async () => []) }))
+// 用渲染事件插槽的轻量日历替身验证显示，不依赖日历布局。
 vi.mock('@fullcalendar/vue3', () => ({ default: {
   props: ['options'],
   template: '<div data-calendar-stub><button v-for="event in options.events" :key="event.id" data-calendar-event @click="options.eventClick({event})"><slot name="eventContent" :event="event" timeText="incorrect fallback" /></button></div>',
+  // getApi 提供空实现：unselect 清选区、updateSize 刷布局、changeView 切视图，today、prev、next 分别回今天、上一期和下一期。
   methods: { getApi() { return { unselect() {}, updateSize() {}, changeView() {}, today() {}, prev() {}, next() {} } } },
+  // 挂载后用每个事件的 DOM 元素触发日历配置里的 eventDidMount。
   mounted() {
     const component = this as unknown as { $el: HTMLElement; options: { events: unknown[]; eventDidMount: (info: unknown) => void } }
     component.$el.querySelectorAll('[data-calendar-event]').forEach((el,index) => component.options.eventDidMount({ el, event: component.options.events[index], timeText: 'incorrect fallback' }))
   },
 } }))
+// 用可定位的占位元素代替实体编辑器。
 vi.mock('../features/editor/EntityEditor.vue', () => ({ default: { template: '<div data-editor-stub />' } }))
+// 导入对话框只提供空结构，避免初始化文件导入流程。
 vi.mock('../features/import/FileImportDialog.vue', () => ({ default: { template: '<div />' } }))
+// 将连接设置换成空组件，测试聚焦于引导而不依赖平台连接。
 vi.mock('../features/sync/IntegrationSettings.vue', () => ({ default: { template: '<div />' } }))
+// 省略节日同步操作的内部界面，避免影响引导测试。
 vi.mock('../features/sync/HolidaySyncActions.vue', () => ({ default: { template: '<div />' } }))
+// 用空组件隔离学习通来源操作，保留引导相关的宿主结构。
 vi.mock('../features/sync/XxtSourceActions.vue', () => ({ default: { template: '<div />' } }))
+// 不挂载真实路径设置，以免引导测试触发目录相关逻辑。
 vi.mock('../features/settings/WorkspacePathSettings.vue', () => ({ default: { template: '<div />' } }))
+// 以空组件替代本机提醒设置，不在引导测试里初始化提醒。
 vi.mock('../features/settings/LocalReminderSettings.vue', () => ({ default: { template: '<div />' } }))
 
 const dismissedKey = 'campus-planner-onboarding-dismissed'
@@ -73,18 +90,21 @@ const animationFrames = new Map<number, FrameRequestCallback>()
 let nextFrameId = 0
 let frameTime = 0
 const originalScrollIntoView = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollIntoView')
+// 创建首次引导可读取的空工作区，不需要连接任何数据源。
 function fixture(): Workspace {
-  return { workspaceId: 'onboarding-test', workspaceRevision: 1, deviceId: 'test', entities: [], settings: { cloudEnabled: false, xxtEnabled: false } }
+  return { workspaceId: 'onboarding-test', workspaceRevision: 1, deviceId: 'test', entities: [], settings: { xxtEnabled: false } }
 }
+// 提供可由用例手动结束的 Promise，用于暂停并放行工作区加载。
 function deferred() {
-  // The project's ES2022 library target does not include Promise.withResolvers.
+  // 项目的 ES2022 标准库不包含 Promise.withResolvers。
   let resolve!: () => void
   const promise = new Promise<void>(done => { resolve = done })
   return { promise, resolve }
 }
+// 等待引导弹层的微任务和动画帧完成，再检查界面。
 async function settle() {
-  // Driver renders the popover synchronously but creates its overlay in RAF,
-  // even with animate:false. Drain browser frames as well as Vue/microtasks.
+  // 即使设置了 animate:false，Driver 也只会同步渲染弹窗，遮罩要等到动画帧才创建。
+  // 因此除了处理 Vue 更新和微任务，还要执行待处理的浏览器动画帧。
   for (let i = 0; i < 20; i++) {
     await Promise.resolve()
     await nextTick()
@@ -97,42 +117,54 @@ async function settle() {
     }
   }
 }
+// 查找 Driver 当前显示的引导弹窗。
 function popover() { return document.querySelector<HTMLElement>('.driver-popover') }
+// 在当前弹窗按完整文字定位按钮，并明确断言它存在。
 function tourButton(text: string) {
   const button = Array.from(popover()?.querySelectorAll('button') ?? []).find(item => item.textContent?.trim() === text)
   expect(button, `Tour button ${text}`).toBeTruthy()
   return button as HTMLButtonElement
 }
+// 点击指定引导按钮，然后等页面切换和动画帧处理完毕。
 async function click(text: string) { tourButton(text).click(); await settle() }
+// 核对当前引导的标题、进度，以及遮罩只有一层。
 function step(title: string, progress: string) {
   expect(popover()?.querySelector('.driver-popover-title')?.textContent).toContain(title)
   expect(popover()?.querySelector('.driver-popover-progress-text')?.textContent).toContain(progress)
   expect(document.querySelectorAll('.driver-overlay')).toHaveLength(1)
 }
+// 按侧栏当前项检查宿主实际切到了哪个页面。
 function page(label: string) {
   expect(host.querySelector('nav [aria-current="page"]')?.textContent).toContain(label)
 }
+// 用真实侧栏按钮进入指定页面，并等界面更新。
 async function navigate(label: string) {
   const button = Array.from(host.querySelectorAll<HTMLButtonElement>('nav button')).find(item => item.textContent?.includes(label))
   expect(button).toBeTruthy()
   button!.click(); await settle()
 }
+// 卸载应用并移除挂载节点，让下次可以重新启动。
 function unmount() { app?.unmount(); app = undefined; host?.remove() }
+// 将真实根组件挂到页面，并等初始渲染完成。
 async function mount() {
   host = document.createElement('div'); document.body.append(host)
   app = createApp(Root); app.mount(host); await settle()
 }
+// 启动应用并确认自动引导已到达欢迎步骤。
 async function ready() { await mount(); step('欢迎使用学程', '1 / 7') }
+// 走完剩余引导步骤，并用最后的「开始使用」结束引导。
 async function finish() {
   for (let i = 0; i < 6; i++) await click('下一部分')
   step('按需要调整设置', '7 / 7')
   await click('开始使用')
 }
+// 确认弹窗、遮罩和页面上的引导标记均已移除。
 function noTour() {
   expect(popover()).toBeNull()
   expect(document.querySelector('.driver-overlay')).toBeNull()
   expect(document.body.classList.contains('driver-active')).toBe(false)
 }
+// 重置用例环境，安装可控的帧队列、工作区读取及浏览器 API 替身。
 beforeEach(() => {
   originalUrl = window.location.href
   mocks.native = false
@@ -141,34 +173,45 @@ beforeEach(() => {
   localStorage.setItem(HOLIDAY_SYNC_STORAGE_KEY, JSON.stringify({ enabled: false }))
   workspace.value = undefined; busy.value = false; error.value = ''
   animationFrames.clear(); nextFrameId = 0; frameTime = 0
+  // 将动画请求放入测试可推进的队列，并返回可用于取消的编号。
   vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
     const id = ++nextFrameId
     animationFrames.set(id, callback)
     return id
   })
+  // 从待处理队列删除被取消的动画帧。
   vi.stubGlobal('cancelAnimationFrame', (id: number) => { animationFrames.delete(id) })
   mocks.state = { workspace, busy, error, rows: ref<Row[]>([]), conflicts: ref([]), refresh: mocks.refresh, save: mocks.save, resolve: mocks.resolve, adopt: mocks.adopt }
+  // 默认读取补上一份测试工作区，不用覆盖用例预先设置的快照。
   mocks.refresh.mockImplementation(async () => {
     busy.value = true
     workspace.value ??= fixture()
     error.value = ''
     busy.value = false
   })
+  // matchMedia 始终返回未匹配；监听方法不注册回调，dispatchEvent 返回 false。
   vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: false, media: '', onchange: null, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {}, dispatchEvent: () => false })))
+  // 模拟尺寸观察器；observe、unobserve 和 disconnect 分别接受订阅、移除和销毁调用，不产生布局通知。
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
+  // 不支持滚动的测试环境先补一个可监听的 scrollIntoView。
   if (!originalScrollIntoView) Object.defineProperty(Element.prototype, 'scrollIntoView', { configurable: true, writable: true, value() {} })
+  // 记下请求滚动的调用，但不实际滚动测试页面。
   vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(() => {})
-  // jsdom has no layout: real page anchors get a visible box, without asserting positions.
+  // jsdom 不执行布局：为页面上的真实引导目标提供一个可见区域，但不检查位置。
+  // 矩形固定为同一可见区域，toJSON 仅补齐测试替身的接口。
   vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(() => ({ x: 20, y: 100, top: 100, left: 20, bottom: 180, right: 340, width: 320, height: 80, toJSON() {} }))
+  // 只有已挂到文档的元素才报告可见矩形。
   vi.spyOn(Element.prototype, 'getClientRects').mockImplementation(function (this: Element) {
     const rects = this.isConnected ? [this.getBoundingClientRect()] : []
+    // item 按索引返回矩形，越界按 DOM 接口返回 null。
     return Object.assign(rects, { item: (index: number) => rects[index] ?? null })
   })
 })
+// 卸载并检查引导已清理，随后恢复测试替身、存储和原始地址。
 afterEach(async () => {
   try {
     unmount(); await settle()
-    // Unmount must make Driver release its own DOM and body state.
+    // 卸载时必须让 Driver 清理自己创建的 DOM，并恢复对 body 的改动。
     noTour()
   } finally {
     document.body.innerHTML = ''
@@ -186,6 +229,7 @@ it('awaits workspace loading, walks real pages forwards and backwards, and compl
   const pending = deferred()
   const original = fixture()
   const snapshot = JSON.stringify(original)
+  // 暂停首次加载，等用例放行后才发布工作区和非忙碌状态。
   mocks.refresh.mockImplementationOnce(async () => {
     busy.value = true; await pending.promise
     workspace.value = original; busy.value = false
@@ -253,6 +297,7 @@ it.each(['close', 'Escape'])('ignores overlay clicks and remembers %s dismissal'
 
 it('does not guide a failed load, starts after retry, and does not reopen on background refresh', async () => {
   mocks.native = true
+  // 首次重读只报告失败，不发布快照，让用例走真实重试入口。
   mocks.refresh.mockImplementationOnce(async () => { error.value = 'Unable to load'; busy.value = false })
   await mount(); noTour()
   const retry = Array.from(host.querySelectorAll<HTMLButtonElement>('button')).find(button => button.textContent === '重新读取')
@@ -279,8 +324,8 @@ it('explains a hidden import entry, preserves its preference, and still complete
 
 it.each(['workspace switch', 'unmount'])('does not revive or persist a tour when %s interrupts a pending page preparation', async interruption => {
   await ready(); await click('下一部分'); await click('下一部分')
-  // The handler changes page synchronously, then awaits Vue's nextTick. Interrupt
-  // in that same turn, before the pending DOM update/drive continuation can run.
+  // 处理函数同步切换页面，再等待 Vue 的 nextTick。要在同一轮中断，
+  // 此时待处理的 DOM 更新和引导的后续步骤都还未执行。
   tourButton('下一部分').click()
   if (interruption === 'workspace switch') workspace.value = { ...fixture(), workspaceId: 'another-workspace' }
   else unmount()
@@ -307,7 +352,9 @@ it('renders only import operations in the small school-import controls window', 
 })
 
 it.each(['read', 'write', 'both'])('keeps progression and session dismissal working when storage fails on %s', async failure => {
+  // 读失败场景模拟访问本地存储被浏览器拒绝。
   if (failure !== 'write') vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('Storage blocked') })
+  // 写失败场景模拟无法持久化退出标记。
   if (failure !== 'read') vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('Storage blocked') })
   await ready(); await click('下一部分'); step('导入你的课表', '2 / 7')
   await click('退出引导'); noTour()
@@ -323,6 +370,7 @@ it('reveals nested feature disclosures without clicking controls or writing nati
   document.body.append(host)
   const action = vi.fn()
   host.querySelectorAll('button').forEach(button => button.addEventListener('click', action))
+  // 记录引导请求了哪一页，保留已经手动挂好的折叠区。
   const preparePage = vi.fn(async () => {})
   const close = vi.fn()
   const root = document.createElement('div'); host.append(root)
@@ -351,6 +399,7 @@ it('reveals nested feature disclosures without clicking controls or writing nati
 it('keeps missing feature targets usable on a phone and permits returning or exiting', async () => {
   vi.stubGlobal('visualViewport', { width: 360, height: 640, offsetLeft: 0, offsetTop: 0 })
   host = document.createElement('div'); document.body.append(host)
+  // 让页面准备成功但不挂载任何引导目标，以模拟手机上的缺失入口。
   const preparePage = vi.fn(async () => {})
   const close = vi.fn()
   app = createApp(FirstRunGuide, { preparePage, schoolImportEnabled: true, onClose: close })
@@ -431,6 +480,7 @@ it.each([false,true])('renders imported original details through workspace occur
 })
 
 it('explains browser-only preview without presenting unavailable native IPC as database damage', async () => {
+  // 模拟浏览器缺少原生 IPC 时的读取错误，供用例检查预览提示。
   mocks.refresh.mockImplementationOnce(async () => { error.value = "TypeError: Cannot read properties of undefined (reading 'invoke')"; busy.value = false })
   await mount(); noTour()
   expect(host.querySelector('[role="status"]')?.textContent).toContain('浏览器仅可预览界面')

@@ -11,6 +11,7 @@ import { automaticMapping, canonical, table, weekday } from './table-model'
 import type { ImportTable, ManualSchoolCapture, RowError } from './table-model'
 import { t } from '../../i18n'
 
+// 将已验证的 HTTPS 教务捕获转为导入表，优先处理协议数据或唯一可识别的课表。
 export function readSchoolTable(capture: ManualSchoolCapture, tableIndex = -1): ImportTable {
   let origin: URL
   try { origin = new URL(capture.origin) } catch { throw new Error(t('import.errors.invalid-origin')) }
@@ -19,6 +20,7 @@ export function readSchoolTable(capture: ManualSchoolCapture, tableIndex = -1): 
     if (capture.protocolData !== undefined) {
       const input = normalizeSchoolProtocol(capture.protocolData, capture.protocol)
       const grids = capture.tables.filter(matrix => gridHeader(matrix) >= 0).map(schoolGridTable).filter(candidate => !candidate.errors.some(error => error.field === 'file'))
+      // 用课程字段和规范化周次构造匹配键，以便从页面网格补充真实时间。
       const courseKey = (row: string[]) => {
         try { return canonical([row.slice(0, 4), parseWeeks(row[4] ?? ''), row.slice(5, 7)]) } catch { return undefined }
       }
@@ -46,14 +48,17 @@ export function readSchoolTable(capture: ManualSchoolCapture, tableIndex = -1): 
   if (!matrix) throw new Error(t('import.errors.table-not-found'))
   return withSiblingTimes(gridHeader(matrix) >= 0 ? schoolGridTable(matrix) : table(matrix), capture.tables)
 }
+// 找出至少含两个不同星期标题的网格表头，找不到时返回 -1。
 function gridHeader(matrix: string[][]): number {
   return matrix.findIndex(row => new Set(row.filter(cell => /^(?:星期|周)[一二三四五六日天]$/.test(cell.trim())).map(cell => weekday(cell.trim()))).size >= 2)
 }
+// 提取有效且按先后顺序排列的起止时间；无有效时间段时返回空。
 function clockRange(value: string): { start: string; end: string } | undefined {
   const match = value.match(/(?<!\d)([0-2]\d:[0-5]\d)\s*[-~～—–至]\s*([0-2]\d:[0-5]\d)(?!\d)/)
   if (!match || match[1]! >= match[2]! || match[1]! >= '24:00' || match[2]! >= '24:00') return undefined
   return { start: match[1]!, end: match[2]! }
 }
+// 从同页其他表补充单节作息，并对依赖冲突节次的课程报错。
 function withSiblingTimes(input: ImportTable, matrices: string[][][]): ImportTable {
   const times = new Map<number, { start: string; end: string }>((input.sectionTimes ?? []).map(slot => [slot.section, { start: slot.start, end: slot.end }]))
   const conflicts = new Set<number>()
@@ -76,6 +81,7 @@ function withSiblingTimes(input: ImportTable, matrices: string[][][]): ImportTab
   }
   return { ...input, errors, sectionTimes: [...times].filter(([number]) => !conflicts.has(number)).map(([section, time]) => ({ section, ...time })) }
 }
+// 按星期列和节次解析可见课表，合并连续的重复课程格并保留可确定的时间。
 function schoolGridTable(matrix: string[][]): ImportTable {
   const headers = ['课程名', '星期', '开始节次', '结束节次', '周次', '教师', '地点'], rows: string[][] = []
   const rowMetadata: NonNullable<ImportTable['rowMetadata']> = []
@@ -151,16 +157,19 @@ function schoolGridTable(matrix: string[][]): ImportTable {
 const MAX_BYTES = 16 * 1024 * 1024
 const forbidden: Record<string, true> = { script: true, style: true, iframe: true, object: true, template: true }
 type HtmlNode = { nodeName: string; value?: string; childNodes?: HtmlNode[]; attrs?: Array<{ name: string; value: string }> }
+// 从惰性 HTML 节点递归提取文字并保留分隔行，跳过不应读取的节点。
 function text(node: HtmlNode): string {
   if (forbidden[node.nodeName]) return ''
   if (node.nodeName === 'br') return '\n'
   const value = node.nodeName === '#text' ? node.value ?? '' : (node.childNodes ?? []).map(text).join('')
   return /^(?:p|div|li)$/.test(node.nodeName) ? `${value}\n` : value
 }
+// 查找指定标签的后代节点，不进入已排除的内容。
 function descendants(node: HtmlNode, name: string): HtmlNode[] {
   if (forbidden[node.nodeName]) return []
   return (node.childNodes ?? []).flatMap(child => child.nodeName === name ? [child] : descendants(child, name))
 }
+// 将 HTML 表格展开为二维文本，按原有行列位置填充合并单元格。
 function htmlMatrix(node: HtmlNode): string[][] {
   const matrix: string[][] = []
   for (const [rowIndex, row] of descendants(node, 'tr').entries()) {
@@ -168,6 +177,7 @@ function htmlMatrix(node: HtmlNode): string[][] {
     let column = 0
     for (const cell of (row.childNodes ?? []).filter(child => child.nodeName === 'td' || child.nodeName === 'th')) {
       while (output[column] !== undefined) column++
+      // 读取单元格跨行或跨列数，未设置时为 1，并限制跨度。
       const span = (name: string) => {
         const raw = cell.attrs?.find(attribute => attribute.name === name)?.value ?? '1'
         if (!/^\d+$/.test(raw) || Number(raw) < 1 || Number(raw) > 100) throw new Error(t('import.errors.unsupported-span'))
@@ -180,7 +190,8 @@ function htmlMatrix(node: HtmlNode): string[][] {
   }
   return matrix.filter(row => row.length)
 }
-/** Pure parsers: HTML is never attached to a DOM; workbook formulas/macros are rejected. */
+/** 只解析内容：不把 HTML 挂载到 DOM，也不接受含公式或宏的工作簿。 */
+// 按扩展名读取本地 CSV、HTML 或 XLSX，并转成统一导入表。
 export async function readImportFile(file: File): Promise<ImportTable> {
   if (file.size > MAX_BYTES) throw new Error(t('import.errors.file-too-large'))
   const extension = file.name.split('.').pop()?.toLowerCase()
@@ -194,6 +205,7 @@ export async function readImportFile(file: File): Promise<ImportTable> {
     return readSchoolTable({ status: 'manual_mapping_required', origin: 'https://file.invalid', tables: matrices })
   }
   if (extension === 'xlsx') {
+    // 在 File 没有 arrayBuffer 方法时注册读取回调，成功返回字节，失败则报告读取错误。
     const buffer = typeof file.arrayBuffer === 'function' ? await file.arrayBuffer().catch(() => { throw new Error(t('import.errors.file-read-failed')) }) : await new Promise<ArrayBuffer>((resolve, reject) => {
       const reader = new FileReader()
       reader.onerror = () => reject(new Error(t('import.errors.file-read-failed')))
@@ -204,11 +216,13 @@ export async function readImportFile(file: File): Promise<ImportTable> {
     let expanded = 0
     const decoder = new TextDecoder()
     let unsafe: Error | undefined
+    // 检查每个工作簿条目，拒绝宏和外部链接，并注册分块检查。
     const archive = new Unzip(entry => {
       if (/vbaProject|macrosheets|externalLinks/i.test(entry.name)) { unsafe = new Error(t('import.errors.active-workbook')); return }
       const isXml = /\.xml$|\.rels$/i.test(entry.name)
       let entrySize = 0
       let tail = ''
+      // 分块限制解压体积，并检查 XML 中不允许的公式和声明。
       entry.ondata = (error, chunk) => {
         if (error) { unsafe = new Error(t('import.errors.invalid-workbook')); return }
         expanded += chunk.length

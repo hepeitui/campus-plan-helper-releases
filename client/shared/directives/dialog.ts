@@ -16,36 +16,43 @@ const managers = new WeakMap<Document, DialogManager>()
 const cleanup = new WeakMap<HTMLElement, () => void>()
 const selector = 'a[href], area[href], button, input, select, textarea, iframe, audio[controls], video[controls], summary, [contenteditable]:not([contenteditable="false"]), [tabindex]'
 
+// 排除禁用、隐藏、被隔离或没有可见区域的元素。
 function available(node: HTMLElement) {
  if (node.matches(':disabled, input[type="hidden"]') || node.closest('[hidden], [inert]')) return false
  const style = node.ownerDocument.defaultView!.getComputedStyle(node)
  return style.visibility !== 'hidden' && style.visibility !== 'collapse' && node.getClientRects().length > 0
 }
 
+// 找出可用的 Tab 停靠点，并让正 tabindex 按序排在普通停靠点之前。
 function targets(element: HTMLElement) {
  return [...element.querySelectorAll<HTMLElement>(selector)]
   .filter(node => available(node) && (node.tabIndex >= 0 || (!node.hasAttribute('tabindex') && node.matches('[contenteditable]:not([contenteditable="false"])'))))
   .sort((a, b) => (a.tabIndex > 0 ? a.tabIndex : Infinity) - (b.tabIndex > 0 ? b.tabIndex : Infinity))
 }
 
+// 把属性还原到原值，原先不存在时移除而不是设为空值。
 function restoreAttribute(node: HTMLElement, name: string, value: string | null) {
  if (value === null) node.removeAttribute(name)
  else node.setAttribute(name, value)
 }
 
+// 建立单个文档的焦点与背景隔离管理器，由该文档的所有弹窗共用。
 function createManager(document: Document) {
  const scopes: Scope[] = []
  const inert = new Map<HTMLElement, string | null>()
+ // 取出当前栈顶、唯一可以接收焦点的弹窗。
  const active = () => scopes[scopes.length - 1]
+ // 恢复本轮被隔离节点原有的 inert 属性。
  const restoreInert = () => {
   for (const [node, value] of inert) restoreAttribute(node, 'inert', value)
   inert.clear()
  }
+ // 按栈顶弹窗重新隔离背景，同时保留承载嵌套弹窗的祖先节点。
  const isolate = () => {
   restoreInert()
   const scope = active()
   if (!scope) return
-  // Inert only sibling branches: an ancestor may also contain a nested modal.
+  // 只对同级分支设置 inert：祖先元素可能还包含嵌套弹窗。
   for (let branch: HTMLElement | null = scope.element; branch && branch !== document.body; branch = branch.parentElement) {
    for (const sibling of branch.parentElement?.children ?? []) {
     if (sibling === branch || !(sibling instanceof HTMLElement)) continue
@@ -54,6 +61,7 @@ function createManager(document: Document) {
    }
   }
  }
+ // 聚焦弹窗的首尾停靠点；没有可用控件时聚焦弹窗本身。
  const focus = (scope: Scope, last = false) => {
   const list = targets(scope.element)
   const target = last ? list[list.length - 1] : list[0]
@@ -63,6 +71,7 @@ function createManager(document: Document) {
    scope.fallback.focus()
   }
  }
+ // 按 Tab 或 Shift+Tab 越过边界时，把焦点绕回当前弹窗内。
  const keydown = (event: KeyboardEvent) => {
   const scope = active()
   if (!scope || event.key !== 'Tab') return
@@ -74,12 +83,14 @@ function createManager(document: Document) {
    focus(scope, event.shiftKey)
   }
  }
+ // 焦点被脚本或其他交互移到背景时，将其拉回顶层弹窗。
  const focusin = (event: FocusEvent) => {
   const scope = active()
   if (scope && !scope.element.contains(event.target as Node)) focus(scope)
  }
  const observer = new MutationObserver(isolate)
  return {
+  // 将新弹窗放到栈顶，记录原焦点并为它安排初始焦点。
   add(element: HTMLElement) {
    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null
    const fallback = element.matches('[role="dialog"], [role="alertdialog"]') ? element : element.querySelector<HTMLElement>('[role="dialog"], [role="alertdialog"]') ?? element
@@ -94,6 +105,7 @@ function createManager(document: Document) {
    const autofocus = element.querySelector<HTMLElement>('[autofocus]')
    if (autofocus && available(autofocus)) autofocus.focus()
    if (!element.contains(document.activeElement)) focus(scope)
+   // 移除弹窗、恢复原属性；只有移除栈顶时才转移焦点。
    return () => {
     const wasActive = active() === scope
     scopes.splice(scopes.indexOf(scope), 1)
@@ -118,6 +130,7 @@ function createManager(document: Document) {
 }
 
 export const vDialog: ObjectDirective<HTMLElement> = {
+ // 挂载时取得所属文档的管理器，并记录当前元素的清理函数。
  mounted(element) {
   const document = element.ownerDocument
   let manager = managers.get(document)
@@ -127,6 +140,7 @@ export const vDialog: ObjectDirective<HTMLElement> = {
   }
   cleanup.set(element, manager.add(element))
  },
+ // 卸载时解除该弹窗的焦点与背景约束，并释放清理引用。
  unmounted(element) {
   cleanup.get(element)?.()
   cleanup.delete(element)

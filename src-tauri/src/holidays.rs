@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // 公共节假日下载边界：校验来源与逐跳重定向，以有界响应返回公开节假日文本。
 // 使用独立 HTTP 客户端和超时限制，不复用学习通 Cookie、账号客户端或教务网络状态。
-//! Public holiday downloads never share account clients, cookies, or WebView networking.
+//! 下载公开节假日数据时，不共用账号客户端、Cookie 或 WebView 网络连接。
 use std::time::Duration;
 use reqwest::{header::{CONTENT_TYPE, LOCATION}, redirect::Policy, Client};
 use serde::Serialize;
@@ -18,6 +18,7 @@ pub struct HolidaySource {
     pub content_type: String,
 }
 
+// 仅允许不含凭据、查询参数或片段的 HTTPS 节假日来源。
 fn validate_url(url: &Url) -> Result<(), String> {
     if url.scheme() != "https" || url.host_str().is_none() || !url.username().is_empty()
         || url.password().is_some() || url.query().is_some() || url.fragment().is_some()
@@ -27,6 +28,7 @@ fn validate_url(url: &Url) -> Result<(), String> {
     Ok(())
 }
 
+// 构造不保留 Cookie、不发送来源标头且由调用方检查重定向的独立客户端配置。
 fn client_builder() -> reqwest::ClientBuilder {
     Client::builder()
         .cookie_store(false)
@@ -36,13 +38,15 @@ fn client_builder() -> reqwest::ClientBuilder {
         .connect_timeout(REQUEST_TIMEOUT)
 }
 
-// Never format reqwest errors: they can contain a source URL or response details.
+// 将网络异常归类为固定错误码，只区分超时、连接异常和其他传输失败。
+// 不要把 reqwest 的错误格式化成文本，因为其中可能包含来源 URL 或响应细节。
 fn transport_error(error: reqwest::Error) -> String {
     if error.is_timeout() { "HOLIDAY_TIMEOUT" }
     else if error.is_connect() { "HOLIDAY_TLS_OR_CONNECTION_ERROR" }
     else { "HOLIDAY_TRANSPORT_ERROR" }.into()
 }
 
+// 逐跳检查地址并限制跳转次数与响应体大小，返回 UTF-8 正文和内容类型。
 async fn download(client: &Client, mut url: Url) -> Result<HolidaySource, String> {
     validate_url(&url)?;
     for redirects in 0..=MAX_REDIRECTS {
@@ -65,7 +69,7 @@ async fn download(client: &Client, mut url: Url) -> Result<HolidaySource, String
             .and_then(|v| v.to_str().ok()).unwrap_or("").to_owned();
         let mut bytes = Vec::new();
         while let Some(chunk) = response.chunk().await.map_err(transport_error)? {
-            // Check actual streamed bytes, not just the untrusted Content-Length header.
+            // 检查流式读取的实际字节数，不只看不可信的 Content-Length 标头。
             if chunk.len() > MAX_BODY_BYTES - bytes.len() {
                 return Err("HOLIDAY_RESPONSE_TOO_LARGE".into());
             }
@@ -77,12 +81,13 @@ async fn download(client: &Client, mut url: Url) -> Result<HolidaySource, String
     unreachable!("redirect loop always returns at its limit")
 }
 
+// 下载公开节假日数据，为重定向和读取正文共用同一个总时限。
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn fetch_holiday_source(url: String) -> Result<HolidaySource, String> {
     let url = Url::parse(&url).map_err(|_| "HOLIDAY_INVALID_URL".to_owned())?;
     validate_url(&url)?;
     let client = client_builder().build().map_err(|_| "HOLIDAY_CLIENT_ERROR".to_owned())?;
-    // Bound the entire operation, including all redirect hops and body streaming.
+    // 限制整个操作的用时，包括每一跳重定向和响应正文的流式读取。
     tokio::time::timeout(REQUEST_TIMEOUT, download(&client, url)).await
         .map_err(|_| "HOLIDAY_TIMEOUT".to_owned())?
 }
@@ -92,6 +97,7 @@ mod tests {
     use super::*;
     use std::{io::{Read, Write}, net::TcpListener, sync::Arc, thread};
 
+    // 启动本机 TLS 测试服务，返回访问地址和测试证书，并检查请求不带凭据和来源标头。
     fn https_server(response: Vec<u8>, requests: usize) -> (Url, reqwest::Certificate, thread::JoinHandle<()>) {
         let generated = rcgen::generate_simple_self_signed(vec!["localhost".into()]).unwrap();
         let cert = reqwest::Certificate::from_der(generated.cert.der().as_ref()).unwrap();
@@ -124,6 +130,7 @@ mod tests {
         (url, cert, worker)
     }
 
+    // 用隔离的本机 TLS 响应完成一次下载，再等待测试服务退出。
     async fn fixture(response: Vec<u8>) -> Result<HolidaySource, String> {
         let (url, cert, worker) = https_server(response, 1);
         let client = client_builder().no_proxy().add_root_certificate(cert).build().unwrap();
@@ -132,6 +139,7 @@ mod tests {
         result
     }
 
+    // 在独立进程中验证默认客户端遵循 HTTPS 代理设置，且代理隧道仍要求可信 TLS。
     #[test]
     fn holiday_transport_honors_environment_proxy() {
         use base64::Engine;
@@ -144,8 +152,8 @@ mod tests {
             let der = base64::engine::general_purpose::STANDARD
                 .decode(std::env::var(CERT).unwrap()).unwrap();
             let address: std::net::SocketAddr = std::env::var(ADDRESS).unwrap().parse().unwrap();
-            // A direct connection is confined to the fixture too, never public DNS/network.
-            // Only a real HTTP CONNECT followed by verified TLS can pass the server.
+            // 即使直接连接，也只会访问测试服务，不会查询公共 DNS 或访问外部网络。
+            // 只有先完成真正的 HTTP CONNECT，再通过 TLS 验证，才能被测试服务接受。
             let client = client_builder()
                 .add_root_certificate(reqwest::Certificate::from_der(&der).unwrap())
                 .resolve("proxy-only.invalid", address)
@@ -182,6 +190,7 @@ mod tests {
             socket.set_nonblocking(false).unwrap();
             socket.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
             socket.set_write_timeout(Some(Duration::from_secs(2))).unwrap();
+            // 为代理测试读取有大小上限的完整请求头。
             fn headers(stream: &mut impl Read) -> Option<String> {
                 let mut bytes = Vec::new();
                 let mut byte = [0];
@@ -210,7 +219,7 @@ mod tests {
         command.args(["holiday_transport_honors_environment_proxy", "--test-threads=1"])
             .env(CHILD, "1").env(CERT, der).env(ADDRESS, address.to_string())
             .stdout(Stdio::piped()).stderr(Stdio::piped());
-        // Only the child environment changes; parallel tests retain the user's settings.
+        // 只修改子进程的环境变量，并行测试仍使用用户原有的设置。
         for name in ["HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"] {
             command.env_remove(name);
         }
@@ -236,6 +245,7 @@ mod tests {
         assert!(succeeded && connected, "holiday default client must use the isolated HTTPS proxy and verified TLS; connected={connected}, status={}\n{}\n{}", output.status, String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
     }
 
+    // 验证地址校验拒绝非 HTTPS、含凭据、查询参数或片段的输入。
     #[test]
     fn holiday_transport_rejects_unsafe_urls() {
         for input in ["http://example.org/a", "https://user:secret@example.org/a", "https://example.org/a?token=secret", "https://example.org/a#secret"] {
@@ -244,12 +254,14 @@ mod tests {
         assert!(validate_url(&Url::parse("https://example.org/holidays.json").unwrap()).is_ok());
     }
 
+    // 检查下载结果保留原始正文，序列化时以 contentType 返回响应类型。
     #[tokio::test]
     async fn holiday_transport_returns_body_and_camel_case_type() {
         let result = fixture(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}".to_vec()).await.unwrap();
         assert_eq!(serde_json::to_value(result).unwrap(), serde_json::json!({"body":"{}", "contentType":"application/json"}));
     }
 
+    // 确认即使初始地址合法，不符合条件的重定向目标也会被拦截。
     #[tokio::test]
     async fn holiday_transport_rejects_unsafe_redirects() {
         for location in ["http://example.org/a", "https://user:secret@example.org/a", "https://example.org/a?token=secret", "https://example.org/a#secret"] {
@@ -258,6 +270,7 @@ mod tests {
         }
     }
 
+    // 使用重复跳转的本机响应验证下载不会超过重定向次数上限。
     #[tokio::test]
     async fn holiday_transport_limits_redirect_hops() {
         let response = b"HTTP/1.1 302 Found\r\nLocation: /again\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_vec();
@@ -267,6 +280,7 @@ mod tests {
         worker.join().unwrap();
     }
 
+    // 检查下载允许恰好达到字节上限的正文，并拒绝非 UTF-8 内容。
     #[tokio::test]
     async fn holiday_transport_accepts_exact_limit_and_rejects_invalid_utf8() {
         let mut response = format!("HTTP/1.1 200 OK\r\nContent-Length: {MAX_BODY_BYTES}\r\nConnection: close\r\n\r\n").into_bytes();
@@ -277,10 +291,11 @@ mod tests {
         assert_eq!(fixture(invalid).await.unwrap_err(), "HOLIDAY_INVALID_UTF8");
     }
 
+    // 验证分块响应按实际累计字节数限流，不依赖服务器声明长度。
     #[tokio::test]
     async fn holiday_transport_bounds_actual_chunked_bytes() {
         let mut response = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n".to_vec();
-        // Individually small chunks exceed the cap only when accumulated.
+        // 每个数据块都很小，只有累计大小才会超过上限。
         for _ in 0..=MAX_BODY_BYTES / 1024 {
             response.extend_from_slice(b"400\r\n");
             response.extend_from_slice(&[b'x'; 1024]);
@@ -290,6 +305,7 @@ mod tests {
         assert_eq!(fixture(response).await.unwrap_err(), "HOLIDAY_RESPONSE_TOO_LARGE");
     }
 
+    // 验证服务器错误和声明的大小超限会返回不同错误码。
     #[tokio::test]
     async fn holiday_transport_classifies_status_and_declared_size() {
         assert_eq!(fixture(b"HTTP/1.1 503 Unavailable\r\nContent-Length: 6\r\nConnection: close\r\n\r\nsecret".to_vec()).await.unwrap_err(), "HOLIDAY_HTTP_503");
@@ -297,6 +313,7 @@ mod tests {
         assert_eq!(fixture(response.into_bytes()).await.unwrap_err(), "HOLIDAY_RESPONSE_TOO_LARGE");
     }
 
+    // 确认 TLS 校验失败与请求超时分别返回不含来源地址的错误码。
     #[tokio::test]
     async fn holiday_transport_classifies_tls_and_timeout_without_url_leaks() {
         let (url, _, worker) = https_server(Vec::new(), 1);
@@ -306,7 +323,7 @@ mod tests {
 
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("https://127.0.0.1:{}/secret", listener.local_addr().unwrap().port());
-        // The listener stays open but never performs TLS, so the client times out locally.
+        // 监听器保持开启但不进行 TLS 握手，因此客户端会在本机超时。
         let client = client_builder().no_proxy().timeout(Duration::from_millis(50)).connect_timeout(Duration::from_millis(50)).build().unwrap();
         let error = client.get(url).send().await.unwrap_err();
         assert_eq!(transport_error(error), "HOLIDAY_TIMEOUT");

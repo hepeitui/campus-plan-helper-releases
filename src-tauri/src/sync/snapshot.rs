@@ -4,10 +4,10 @@
 use crate::{local_store::{validation, StoreError},model::{EntityKind,Version,Workspace}};
 use serde::{Deserialize,Serialize};
 use std::collections::BTreeSet;
-use super::remote_store::canonical_uuid;
+use super::canonical_uuid;
 
-/// Only logical business entities cross this seam. Local revisions, identity,
-/// settings, source captures, notification receipts and credentials have no slot.
+/// 此处只传递逻辑业务实体。结构中没有本地修订、身份、设置、
+/// 来源采集数据、通知回执或凭据的字段。
 #[derive(Clone,Debug,Serialize,Deserialize)]
 #[serde(rename_all="camelCase",deny_unknown_fields)]
 pub struct SnapshotEntity {pub id:String,pub kind:EntityKind,pub versions:Vec<Version>}
@@ -24,6 +24,7 @@ pub struct SyncSnapshot {
 struct SnapshotBody {format:u8,workspace_id:String,entities:Vec<SnapshotEntity>}
 impl TryFrom<SnapshotBody> for SyncSnapshot {
     type Error=StoreError;
+    // 先按记录包原有版本校验实体，再迁移旧类型并校验格式 4 快照。
     fn try_from(body:SnapshotBody)->Result<Self,Self::Error> {
         let mut snapshot=Self{format:body.format,workspace_id:body.workspace_id,entities:body.entities};
         snapshot.validate()?;
@@ -34,6 +35,7 @@ impl TryFrom<SnapshotBody> for SyncSnapshot {
     }
 }
 impl SyncSnapshot {
+    // 从工作区提取实体及其版本，生成不含本机设置的格式 4 快照。
     pub fn from_workspace(workspace:&Workspace)->Result<Self,StoreError> {
         let mut entities:Vec<_>=workspace.entities.iter().map(|entity|SnapshotEntity{id:entity.id.clone(),kind:entity.kind.clone(),versions:entity.versions.clone()}).collect();
         for entity in &mut entities { canonicalize_entity(entity)?; }
@@ -41,15 +43,19 @@ impl SyncSnapshot {
         snapshot.validate()?;
         Ok(snapshot)
     }
+    // 返回快照记录的源工作区 ID。
     pub fn workspace_id(&self)->&str {&self.workspace_id}
+    // 借用快照中的业务实体列表，不复制实体。
     pub fn entities(&self)->&[SnapshotEntity] {&self.entities}
+    // 判断快照是否包含学习通记录或与其来源关联的实体。
     pub fn includes_xxt(&self)->bool {
         !self.xxt_ids().is_empty()
     }
+    // 从来源标记、关联绑定和版本历史找出应排除的学习通实体 ID。
     fn xxt_ids(&self)->BTreeSet<String> {
         let mut excluded=BTreeSet::new();
         for entity in &self.entities {
-            // Native source IDs also identify tombstones whose payload is gone.
+            // 原生来源 ID 也能识别已无载荷的墓碑。
             if entity.id.starts_with("xxt-") || entity.versions.iter().any(|v|v.payload.as_ref().is_some_and(|p| {
                 p["sourceId"].as_str().is_some_and(|id|id.starts_with("xxt-"))
                 || p["source"]=="xxt" || p["platform"]=="xxt"
@@ -57,7 +63,7 @@ impl SyncSnapshot {
             })) {excluded.insert(entity.id.clone());}
             if entity.kind==EntityKind::SourceBinding && entity.versions.iter().any(|v|v.payload.as_ref().is_some_and(|p|p["platform"]=="xxt")) {
                 excluded.insert(entity.id.clone());
-                // Every concurrent head may refer to a different task.
+                // 各并发头版本可能指向不同的任务。
                 for version in &entity.versions {
                     if let Some(id)=version.payload.as_ref().and_then(|p|p["entityId"].as_str()) {excluded.insert(id.to_owned());}
                 }
@@ -68,16 +74,19 @@ impl SyncSnapshot {
         }
         excluded
     }
+    // 生成副本，移除快照自身能辨认的学习通相关记录。
     pub fn without_xxt(&self)->Self { self.excluding_xxt(self.xxt_ids()) }
-    /// Local provenance also protects incoming tombstones with no payload.
+    // 结合记录包与本地快照的来源信息，过滤任一方识别出的学习通记录。
+    /// 收到没有载荷的墓碑时，也能用本地来源信息将其识别并过滤。
     pub fn without_xxt_related_to(&self,local:&Self)->Self {
         let mut excluded=self.xxt_ids();excluded.extend(local.xxt_ids());
         self.excluding_xxt(excluded)
     }
+    // 按 ID 集合筛除实体，保留快照的格式和工作区标识。
     fn excluding_xxt(&self,excluded:BTreeSet<String>)->Self {
         Self{format:self.format,workspace_id:self.workspace_id.clone(),entities:self.entities.iter().filter(|e|!excluded.contains(&e.id)).cloned().collect()}
     }
-    /// Generic editor IPC cannot manufacture or retarget learning provenance.
+    /// 通用编辑器的 IPC 命令不能伪造学习通来源或改变其指向。
     pub fn permits_local_edit(&self,command:&crate::model::Command)->bool {
         let excluded=self.xxt_ids();
         let prior=self.entities.iter().find(|e|e.id==command.id);
@@ -92,6 +101,7 @@ impl SyncSnapshot {
         prior.versions.iter().filter_map(|v|v.payload.as_ref()).any(|p|p["sourceId"].as_str()==source)
             && command.payload.as_ref().is_none_or(|p|p["platform"].is_null()&&p["source"].is_null())
     }
+    // 核对快照格式、实体和版本标识、向量时钟及各版本的业务载荷。
     pub fn validate(&self)->Result<(),StoreError> {
         let invalid=||StoreError::InvalidPayload;
         if !matches!(self.format,1|2|3|4) || canonical_uuid(&self.workspace_id).is_err() {return Err(invalid());}
@@ -117,12 +127,14 @@ impl SyncSnapshot {
     }
 }
 
-/// A deterministic order embedding, not a join: every old device component gets
-/// a migration component with the same count. Dominance and concurrency survive,
-/// including tombstones; each successor strictly dominates its original head.
+// 将历史事件原地转换为任务，并为旧版本生成对应的迁移版本。
+/// 这是确定性的序嵌入，不是求上确界：旧设备的每个时钟分量
+/// 都有一个计数相同的迁移分量。迁移保留支配与并发关系，
+/// 墓碑也不例外；每个后继版本都严格支配原来的头版本。
 pub(crate) fn canonicalize_entity(entity:&mut SnapshotEntity)->Result<(),StoreError> {
     if entity.kind!=EntityKind::Event { return Ok(()); }
     use sha2::{Digest,Sha256};
+    // 为每个旧设备 ID 生成稳定的迁移设备 ID。
     let migration_device=|device:&str| {
         let digest=Sha256::digest(format!("campus-planner/event-to-task/v1/{device}").as_bytes());
         let mut bytes=[0u8;16]; bytes.copy_from_slice(&digest[..16]);
@@ -151,6 +163,7 @@ pub(crate) fn canonicalize_entity(entity:&mut SnapshotEntity)->Result<(),StoreEr
 mod migration_tests {
     use super::*;
     use serde_json::json;
+    // 验证同一旧事件重复迁移结果一致，并保留并发删除和内容冲突。
     #[test]
     fn legacy_heads_are_canonical_and_deterministic_without_resolving_conflicts() {
         let input=json!({"format":1,"workspaceId":"11111111-1111-4111-8111-111111111111","entities":[{
@@ -167,6 +180,7 @@ mod migration_tests {
         assert!(first.entities()[0].versions[0].payload.as_ref().unwrap().get("due").is_none());
         assert!(crate::sync::merge::conflicted(&first.entities()[0].versions));
     }
+    // 验证实体按原格式版本校验，非法版本或类型不会因升级而被接受。
     #[test]
     fn input_versions_are_validated_before_normalizing_to_four() {
         let workspace="11111111-1111-4111-8111-111111111111";

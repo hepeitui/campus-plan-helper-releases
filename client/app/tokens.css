@@ -4,7 +4,7 @@
  * 分别使用配套底色与文字色，避免各处独立硬编码造成视觉与可读性漂移。
  */
 :root {
-  /* All palette values live here. Text tiers stay dark brown and readable. */
+  /* 所有色值集中定义在这里。各级文字都使用易读的深棕色。 */
   --color-background: #f9f7f5;
   --color-surface: #fefdfb;
   --color-text-primary: #2d2420;
@@ -40,7 +40,7 @@
   --color-focus: var(--color-accent-ink);
   --color-backdrop: #2d242055;
   --color-onboarding-overlay: var(--color-text-primary);
-  /* Pale identity fills paired with dark inks; borders are not used as text. */
+  /* 标识使用浅色底配深色文字；边框色不用于文字。 */
   --color-course-bg: hsl(211 76% 93%);
   --color-course-border: hsl(211 58% 44%);
   --color-course-text: hsl(211 65% 24%);
@@ -77,7 +77,7 @@
   --color-checkbox-checked: var(--color-text-secondary);
   --color-checkbox-checked-mobile: #c8b9ad;
 
-  /* Stable task identity colours; never used as text ink. */
+  /* 用于区分任务的固定配色，不用于文字。 */
   --color-task-1: #a97960;
   --color-task-2: #9b8b4f;
   --color-task-3: #788570;
@@ -190,8 +190,8 @@
   --shadow-checkbox-mobile: inset 0 0 0 var(--space-action-inline) var(--color-surface);
   --transition-fast: 150ms ease-out;
   --transition-normal: 250ms ease-out;
-  /* CSS custom properties cannot be used in media conditions. Keep the literal
-     media queries in style.css aligned with these documented boundaries. */
+  /* 媒体查询条件不能使用 CSS 自定义属性。请让 style.css 中直接写明的
+     媒体查询断点与这里记录的断点保持一致。 */
   --breakpoint-mobile: 320px;
   --breakpoint-tablet: 641px;
   --breakpoint-desktop: 1101px;

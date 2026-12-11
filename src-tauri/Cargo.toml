@@ -1,5 +1,5 @@
 [package]
-name = "campus-planner"
+name = "personal_camplus_daily_helper"
 version = "0.1.3"
 edition = "2021"
 rust-version = "1.90"
@@ -31,12 +31,9 @@ thiserror = "2"
 tokio = { version = "1", features = ["sync", "rt-multi-thread", "macros", "time", "net", "io-util", "fs"] }
 chrono = { version = "0.4", features = ["serde"] }
 url = "2"
-aes-gcm = "0.10"
 aes = { version = "=0.8.4", features = ["zeroize"] }
 cbc = { version = "=0.1.2", features = ["alloc", "zeroize"] }
-argon2 = "0.5"
 base64 = "0.22"
-rand_core = { version = "0.6", features = ["getrandom"] }
 zeroize = "1"
 minisign-verify = "0.3"
 tauri = { version = "2", optional = true, features = [] }

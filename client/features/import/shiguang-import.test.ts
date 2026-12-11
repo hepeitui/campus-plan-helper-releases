@@ -8,10 +8,11 @@ import type { Workspace } from '../../shared/domain/contracts'
 import { useI18n } from '../../i18n'
 
 const semester: Semester = { id: '10000000-0000-4000-8000-000000000001', name: '秋季', timezone: 'Asia/Shanghai', week1Monday: '2026-09-07', weekCount: 20, sections: [{ section: 1, start: '08:00', end: '08:45' }] }
-const workspace: Workspace = { workspaceId: '10000000-0000-4000-8000-000000000002', deviceId: '10000000-0000-4000-8000-000000000003', workspaceRevision: 0, entities: [], settings: { cloudEnabled: false, xxtEnabled: false } }
+const workspace: Workspace = { workspaceId: '10000000-0000-4000-8000-000000000002', deviceId: '10000000-0000-4000-8000-000000000003', workspaceRevision: 0, entities: [], settings: { xxtEnabled: false } }
 const course = { name: '数学', teacher: '张老师', position: '201', day: 1, startSection: 1, endSection: 2, weeks: [1, 2, 3] }
 const timeSlots = [{ number: 1, startTime: '09:00', endTime: '09:45' }, { number: 2, startTime: '10:00', endTime: '10:45' }]
 const config = { semesterStartDate: '2026-09-09', semesterTotalWeeks: 3 }
+// 先归一适配器候选再生成真实导入预览，返回两个阶段的结果供比对。
 async function preview(payload: unknown, state = workspace) {
   const prepared = prepareShiguangImport(payload, semester)
   return { prepared, result: await buildImportPreview(prepared.table, {}, prepared.semester, state, { sourceKey: '拾光' }) }

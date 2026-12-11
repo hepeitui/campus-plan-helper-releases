@@ -8,13 +8,20 @@ use uuid::Uuid;
 #[derive(Default)]
 struct TestStorage{values:Mutex<HashMap<String,Vec<u8>>>,identities:Mutex<HashMap<Uuid,Identity>>,fail_store:std::sync::atomic::AtomicBool}
 impl NativeStorage for TestStorage{
+ // 按工作区复用测试设备身份，禁止新建时报告身份缺失。
  fn identity(&self,_:&Path,id:Uuid,allow_create:bool,_:bool)->Result<Identity,StorageError>{let mut identities=self.identities.lock().unwrap();if let Some(identity)=identities.get(&id){return Ok(identity.clone())}if !allow_create{return Err(StorageError("IDENTITY_MISSING"))}let identity=Identity{device_id:Uuid::new_v4().to_string(),secure_binding:"test-secure-binding-01234567890123456789".into()};identities.insert(id,identity.clone());Ok(identity)}
+ // 从内存模拟安全存储中读取指定键对应的数据。
  fn load(&self,_:&Path,key:&str)->Result<Option<Vec<u8>>,StorageError>{Ok(self.values.lock().unwrap().get(key).cloned())}
+ // 模拟安全存储写入；开启故障时在更改原值之前返回错误。
  fn store(&self,_:&Path,key:&str,bytes:&[u8])->Result<(),StorageError>{if self.fail_store.load(std::sync::atomic::Ordering::SeqCst){return Err(StorageError("TEST_STORAGE_UNAVAILABLE"))}self.values.lock().unwrap().insert(key.into(),bytes.to_vec());Ok(())}
+ // 删除测试安全存储中的一个键，用于验证断开连接后授权不再保留。
  fn remove(&self,_:&Path,key:&str)->Result<(),StorageError>{self.values.lock().unwrap().remove(key);Ok(())}
 }
+// 用指定来源编号构造同名、未完成的合成考试，便于比较记录身份。
 fn exam(id:&str)->XxtRecord{XxtRecord{id:id.into(),title:"同名考试".into(),notes:"来源原文".into(),start:Some("2026-12-01T09:00:00+08:00".into()),due:Some("2026-12-01T11:00:00+08:00".into()),date:None,due_estimate:None,category:"exams".into(),url:"https://mooc1.chaoxing.com/exam-ans/exam/test/examcode/examlist?edition=1&nohead=0&fid=".into(),completed:false,source_completed:Some(false),source_closed:false}}
+// 将测试来源记录映射成命令，创建并应用导入预览，返回保存后的工作区。
 async fn import(store:&LocalStore,current:&Workspace,records:Vec<XxtRecord>,defaults:bool)->Workspace{let snapshot=XxtSnapshot{account_key:"fixture-account".into(),account_label:"Fixture".into(),records};let preview=store.preview_import(ImportDraft{workspace_id:current.workspace_id.clone(),generation:Uuid::new_v4().to_string(),fingerprint:"normalized-fixture".into(),commands:map_records_with_reminders(current,&snapshot,defaults)}).await.unwrap();store.apply_import(&preview.preview_id).await.unwrap()}
+// 验证根目录设置显示当前默认路径，保存新路径不会立即迁移已打开的工作区。
 #[tokio::test]
 async fn workspace_root_settings_show_effective_default_and_preserve_pending_override(){
  let config=tempfile::tempdir().unwrap();let custom=tempfile::tempdir().unwrap();
@@ -32,13 +39,17 @@ async fn workspace_root_settings_show_effective_default_and_preserve_pending_ove
  assert!(!custom.path().join("workspace-id").exists());
  assert!(config.path().join("workspace-id").is_file());
 }
+// 验证同一路径复用工作区实例与设备身份，且无界面启动不会创建空工作区。
 #[tokio::test]
 async fn xxt_singleton_preserves_store_identity_and_headless_never_creates_empty_workspace(){let root=tempfile::tempdir().unwrap();let backend=Arc::new(TestStorage::default());assert!(WorkspaceRuntime::get_or_open(root.path().into(),backend.clone(),false).await.is_err());assert!(!root.path().join("workspace-id").exists());let first=WorkspaceRuntime::get_or_open(root.path().into(),backend.clone(),true).await.unwrap();let second=WorkspaceRuntime::get_or_open(root.path().join("."),backend,false).await.unwrap();assert!(Arc::ptr_eq(&first,&second));assert!(Arc::ptr_eq(&*first.active.read().await,&*second.active.read().await));let initial=first.current().await.unwrap();assert_eq!(initial.device_id,second.current().await.unwrap().device_id);let mut changed=first.subscribe();first.invalidate();assert!(changed.changed().await.is_ok());assert_eq!(second.generation(),1);}
+// 验证同名考试依靠来源编号区分，同步改期时保留本地提醒、备注、完成状态和删除记录。
 #[tokio::test]
 async fn xxt_exams_keep_stable_ids_and_never_refill_local_reminders(){let root=tempfile::tempdir().unwrap();let backend=Arc::new(TestStorage::default());let runtime=WorkspaceRuntime::get_or_open(root.path().into(),backend,true).await.unwrap();let current=runtime.current().await.unwrap();let store=runtime.expected(&current.workspace_id).await.unwrap();let saved=import(&store,&current,vec![exam("10:20:30"),exam("10:20:31")],true).await;let tasks:Vec<_>=saved.entities.iter().filter(|e|e.kind==EntityKind::Task).collect();assert_eq!(tasks.len(),2);assert_ne!(tasks[0].id,tasks[1].id);let task=tasks[0];let mut payload=task.versions[0].payload.clone().unwrap();assert_eq!(payload["reminders"].as_array().unwrap().len(),4);payload["reminders"]=json!([]);payload["status"]=json!("done");payload["notes"]=json!("本人备注");let baseline:Value=serde_json::from_str(payload["sourceStatus"].as_str().unwrap()).unwrap();assert!(baseline.get("start").is_some());assert_eq!(baseline["sourceCompleted"],false);let edited=store.commit(Command{id:task.id.clone(),kind:EntityKind::Task,deleted:false,payload:Some(payload)},task.revision).await.unwrap();let mut moved=exam(if baseline["title"]=="同名考试"{"10:20:30"}else{unreachable!()});moved.start=Some("2026-12-02T09:00:00+08:00".into());moved.due=Some("2026-12-02T11:00:00+08:00".into());let updated=import(&store,&edited,vec![moved,exam("10:20:31")],true).await;let same=updated.entities.iter().find(|e|e.id==task.id).unwrap();let value=same.versions[0].payload.as_ref().unwrap();assert_eq!(value["reminders"],json!([]));assert_eq!(value["status"],"done");assert_eq!(value["notes"],"本人备注");assert_eq!(updated.entities.iter().filter(|e|e.kind==EntityKind::Task).count(),2);let deleted=store.commit(Command{id:task.id.clone(),kind:EntityKind::Task,deleted:true,payload:None},same.revision).await.unwrap();let after=import(&store,&deleted,vec![exam("10:20:30"),exam("10:20:31")],true).await;assert!(after.entities.iter().find(|e|e.id==task.id).unwrap().versions[0].deleted);}
+// 验证旧授权迁移不会扩大后台权限，且安全存储写入失败时保留旧授权。
 #[tokio::test]
 async fn xxt_legacy_grant_migrates_without_expanding_authorization_and_vault_failure_preserves_it(){let root=tempfile::tempdir().unwrap();let backend=Arc::new(TestStorage::default());let runtime=WorkspaceRuntime::get_or_open(root.path().into(),backend.clone(),true).await.unwrap();let id=runtime.current().await.unwrap().workspace_id;let key=format!("xxt:{id}");let legacy=json!({"status":{"connected":true,"enabled":true,"intervalMinutes":60,"categories":["assignments"],"lastSuccess":null,"lastError":null,"accountLabel":"Fixture"},"account":"fixture-account","cookies":[],"applied":true});backend.values.lock().unwrap().insert(key.clone(),serde_json::to_vec(&legacy).unwrap());backend.fail_store.store(true,std::sync::atomic::Ordering::SeqCst);let vault=SecureVault::new(runtime.root.clone(),backend.clone());let failed=XxtSync::new(runtime.clone(),vault.clone());assert!(failed.status().await.is_err());assert_eq!(serde_json::from_slice::<Value>(&backend.values.lock().unwrap()[&key]).unwrap(),legacy);backend.fail_store.store(false,std::sync::atomic::Ordering::SeqCst);let service=XxtSync::new(runtime,vault);let status=service.status().await.unwrap();assert!(status.remembered);assert_eq!(status.categories,vec!["assignments"]);let persisted:Value=serde_json::from_slice(&backend.values.lock().unwrap()[&key]).unwrap();assert_eq!(persisted["version"],2);assert_eq!(persisted["withDefaultReminders"],false);assert!(Uuid::parse_str(persisted["grantId"].as_str().unwrap()).is_ok());assert!(persisted["nextRunAt"].is_string());assert!(service.background_grant().await.unwrap().is_none());service.configure(false,60).await.unwrap();let revoked:Value=serde_json::from_slice(&backend.values.lock().unwrap()[&key]).unwrap();assert_ne!(persisted["grantId"],revoked["grantId"]);service.disconnect().await.unwrap();assert!(!backend.values.lock().unwrap().contains_key(&key));assert!(!service.status().await.unwrap().connected);}
 
+// 验证手工待办、导入作业与考试都以任务保存和导出，重复导入不产生额外记录。
 #[tokio::test]
 async fn manual_and_xxt_assignments_and_exams_share_only_the_task_runtime_kind() {
     let root=tempfile::tempdir().unwrap();
@@ -58,6 +69,7 @@ async fn manual_and_xxt_assignments_and_exams_share_only_the_task_runtime_kind()
     assert_eq!(saved.entities,repeated.entities);
 }
 
+// 验证估算截止时间可保存、校验并升级为明确时间，同时不覆盖用户自行修改的日期和提醒。
 #[tokio::test]
 async fn estimated_deadlines_persist_upgrade_and_preserve_local_dates() {
     use campus_planner_lib::xxt_client::{DueEstimate,EstimateBasis,EstimatePrecision};
@@ -117,6 +129,7 @@ async fn estimated_deadlines_persist_upgrade_and_preserve_local_dates() {
     assert_eq!(payload["date"],"2027-01-10"); assert!(payload["due"].is_null()); assert!(payload.get("dueEstimate").is_none_or(Value::is_null));
 }
 
+// 验证缺少有效时间的作业和考试不会新增或改动任务，但公告和只给日期的记录仍可导入。
 #[tokio::test]
 async fn untimed_assignments_and_exams_are_ignored_without_changing_manual_tasks_or_notices() {
     use campus_planner_lib::xxt_client::{DueEstimate,EstimateBasis,EstimatePrecision};
@@ -126,7 +139,7 @@ async fn untimed_assignments_and_exams_are_ignored_without_changing_manual_tasks
     let mut old=exam("legacy-untimed"); old.category="assignments".into();
     let mut local=old.clone(); local.id="locally-dated".into();
     let seed=XxtSnapshot{account_key:"fixture-account".into(),account_label:"Fixture".into(),records:vec![old.clone(),local.clone()]};
-    // Reconstruct saved records from before the skip policy, including an undated source baseline.
+    // 重建应用跳过策略之前保存的记录，其中包含一份没有日期的来源基准数据。
     let mut commands=map_records_with_reminders(&manual,&seed,false);
     for command in commands.iter_mut().filter(|command|command.kind==EntityKind::Task) {
         let payload=command.payload.as_mut().unwrap();
@@ -169,6 +182,7 @@ async fn untimed_assignments_and_exams_are_ignored_without_changing_manual_tasks
     assert_eq!(updated.entities.iter().find(|entity|entity.id=="manual").unwrap(),edited.entities.iter().find(|entity|entity.id=="manual").unwrap());
 }
 
+// 验证来源提交状态可完成已有和新导入的任务，不会覆盖本地编辑、重开已完成任务或复活已删除任务。
 #[tokio::test]
 async fn submission_sync_completes_existing_and_new_tasks_without_resurrection_or_local_field_loss() {
     let root=tempfile::tempdir().unwrap();let workspace=Uuid::new_v4().to_string();
@@ -202,6 +216,7 @@ async fn submission_sync_completes_existing_and_new_tasks_without_resurrection_o
     assert!(repeated.entities.iter().find(|e|e.id==id).unwrap().versions[0].deleted);
 }
 
+// 验证过旧或无日期的来源只能把已有任务标为完成，不会导入新任务或改动其他字段。
 #[tokio::test]
 async fn old_and_undated_sources_only_complete_saved_tasks_and_never_import_new_ones() {
     let root=tempfile::tempdir().unwrap();let workspace=Uuid::new_v4().to_string();
@@ -230,6 +245,7 @@ async fn old_and_undated_sources_only_complete_saved_tasks_and_never_import_new_
     assert_eq!(untimed.entities.iter().find(|e|e.id==id).unwrap().versions[0].payload.as_ref().unwrap()["status"],"done");
 }
 
+// 验证仅有会话 Cookie 的授权不会报告密码续期能力，断开连接也不删除已导入任务。
 #[tokio::test]
 async fn cookie_only_grant_never_claims_password_renewal_and_disconnect_keeps_imported_tasks(){
  let root=tempfile::tempdir().unwrap();let backend=Arc::new(TestStorage::default());

@@ -1,6 +1,6 @@
-# EditorConfig is awesome: https://EditorConfig.org
+# EditorConfig 很好用：https://EditorConfig.org
 
-# top-most EditorConfig file
+# 这是最顶层的 EditorConfig 文件
 root = true
 
 [*]

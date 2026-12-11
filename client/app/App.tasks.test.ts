@@ -17,30 +17,43 @@ import { previewXxtSync } from '../features/sync/xxt-native'
 import type * as TauriCore from '@tauri-apps/api/core'
 import { t } from '../i18n'
 
+// 提前创建可记录调用的 IPC 替身，供模块模拟和每个用例共享。
 const boundary = vi.hoisted(() => ({ invoke: vi.fn() }))
+// 保留 Tauri 模块的其他导出，只替换原生环境判定和 IPC 调用。
 vi.mock('@tauri-apps/api/core', async importOriginal => {
  const original = await importOriginal<typeof TauriCore>()
+ // isTauri 始终报告非原生环境；invoke 交给内存工作区替身。
  return { ...original, isTauri: () => false, invoke: boundary.invoke }
 })
+// 用空同步结果隔离外部数据源，让测试只验证本地安排。
 vi.mock('../features/sync/refresh', () => ({ refreshSources: async () => [] }))
+// 用空组件代替文件导入对话框，避免引入导入流程。
 vi.mock('../features/import/FileImportDialog.vue', () => ({default:{template:'<div />'}}))
+// 从日历用例中隔离教务浮窗内部的读取和控制逻辑。
 vi.mock('../features/import/SchoolImportControls.vue', () => ({default:{template:'<div />'}}))
 
 let app:App, host:HTMLElement, calendar:Calendar, data:Workspace
+// 推进微任务与 Vue 更新队列，等安排操作反映到界面。
 async function settle(){for(let i=0;i<8;i++){await Promise.resolve();await nextTick()}}
+// 按显示文字点击按钮；类型选择框打开时优先在框内查找。
 async function button(text:string){const scope=host.querySelector('[aria-labelledby="creation-title"]')??host;const found=[...scope.querySelectorAll<HTMLButtonElement>('button')].find(b=>b.textContent?.trim()===text || (scope!==host && b.querySelector('strong')?.textContent===text));expect(found, text).toBeTruthy();found!.click();await settle()}
+// 按标签找到编辑字段，写入值并发送真实表单监听的输入和变更事件。
 async function field(label:string,value:string|boolean){const row=[...host.querySelectorAll('label')].find(l=>l.textContent?.startsWith(label));expect(row,label).toBeTruthy();const control=row!.querySelector<HTMLInputElement|HTMLSelectElement>('input,select')!;if(typeof value==='boolean') (control as HTMLInputElement).checked=value;else control.value=value;control.dispatchEvent(new Event('input',{bubbles:true}));control.dispatchEvent(new Event('change',{bubbles:true}));await settle()}
+// 通过提交事件保存当前表单，并确认保存完成后编辑器关闭。
 async function save(){host.querySelector('form')!.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));await settle();expect(host.querySelector('.editor-form[role="dialog"]')).toBeNull();expect(host.querySelector('[aria-label="任务编辑"],[aria-label="日程编辑"]')).toBeNull()}
+// 取出已挂载 FullCalendar 的选区或日期点击处理器供测试调用。
 function callback<K extends 'dateClick'|'select'>(name:K){return calendar.getOption(name) as NonNullable<CalendarOptions[K]>}
+// 为每个用例准备定时的空工作区和 IPC 替身，再挂载真实应用及日历。
 beforeEach(async()=>{
  localStorage.setItem('campus-planner.holiday-sync.v1', JSON.stringify({ enabled: false }))
- data={workspaceId:'schedule-component-test',workspaceRevision:0,deviceId:'synthetic',entities:[],settings:{cloudEnabled:false,xxtEnabled:false}}
+ data={workspaceId:'schedule-component-test',workspaceRevision:0,deviceId:'synthetic',entities:[],settings:{xxtEnabled:false}}
  vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date('2026-11-25T00:00:00+08:00'))
+ // 从内存读取快照或按修订保存命令，拒绝这些用例不应使用的其他 IPC。
  boundary.invoke.mockReset();boundary.invoke.mockImplementation(async(name:string,args?:{command:Command;expectedRevision:number})=>{
   if(name==='load_workspace')return structuredClone(data)
   if(name==='commit' && args){
-   // Tauri serializes invoke arguments before Rust receives them. In particular,
-   // nested Vue payload proxies are JSON data, not structuredClone inputs.
+   // Tauri 会先序列化 invoke 的参数，再交给 Rust。特别是，
+   // 载荷中嵌套的 Vue 代理应按 JSON 数据处理，而不是传给 structuredClone。
    const c:Command=JSON.parse(JSON.stringify(args.command))
    expect(['task','schedule','observance']).toContain(c.kind);expect(c.id).not.toContain('/')
    if(c.payload){expect(c.payload).not.toHaveProperty('entityId');expect(c.payload).not.toHaveProperty('occurrenceKey')}
@@ -52,19 +65,23 @@ beforeEach(async()=>{
   throw new Error('Unexpected IPC '+name)
  })
  localStorage.setItem('campus-planner-onboarding-dismissed','1')
+ // matchMedia 始终未匹配，且不实际注册或移除媒体查询监听。
  vi.stubGlobal('matchMedia',()=>({matches:false,addEventListener(){},removeEventListener(){}}))
+ // observe 和 disconnect 接受尺寸观察器的订阅与清理调用，但不触发布局回调。
  vi.stubGlobal('ResizeObserver',class{observe(){} disconnect(){}})
+ // requestAnimationFrame 只返回固定编号，cancelAnimationFrame 不做实际取消。
  vi.stubGlobal('requestAnimationFrame',()=>1);vi.stubGlobal('cancelAnimationFrame',()=>{})
  host=document.createElement('div');document.body.append(host);app=createApp(Root)
- // Global mixin mounted hooks precede FullCalendar's own mounted hook, where
- // its Calendar instance is created. Read the public API only after that hook.
+ // 全局混入的 mounted 钩子先运行，FullCalendar 随后才在自己的 mounted 钩子中
+ // 创建 Calendar 实例。必须等该钩子执行完，才能访问公开 API。
  app.mixin({async mounted(){const component=this as unknown as {getApi?:()=>Calendar};if(component.getApi){await nextTick();calendar=component.getApi()}}})
  app.mount(host);await settle();expect(calendar,'mounted FullCalendar public API').toBeDefined();calendar.gotoDate('2026-11-25');await settle()
 })
+// 卸载应用并恢复计时、全局函数和首次引导标记，隔离后续用例。
 afterEach(()=>{app?.unmount();host?.remove();vi.useRealTimers();vi.unstubAllGlobals();vi.restoreAllMocks();localStorage.removeItem('campus-planner-onboarding-dismissed')})
 
 it('saves a real calendar selection through EntityEditor, completes only its selected occurrence, and renders due-only points',async()=>{
- // Invoke the callbacks installed on the actual mounted FullCalendar, not a calendar/editor stub.
+ // 调用实际挂载的 FullCalendar 上注册的回调，不使用日历或编辑器的测试替身。
  const selection={startStr:'2026-11-25T09:00:00+08:00',endStr:'2026-11-25T10:00:00+08:00',allDay:false} as DateSelectArg
  callback('select')(selection)
  await settle();await button('任务');await field('名称','重复日程');await field('重复任务',true);await field('每隔','2');await field('重复单位','day');await field('重复结束日期','2026-12-01');await field('地点','图书馆');await save()
@@ -133,6 +150,7 @@ it.each(['minute','second'] as const)('preserves %s estimate provenance for titl
  const estimate={value:due,observedAt:'2026-11-23T10:40:00+08:00',precision,basis:'server',remaining:'剩余49小时50分钟'}
  data.entities.push({id:'estimate',kind:'task',revision:1,versions:[{versionId:'estimate:1',clock:{synthetic:1},deleted:false,payload:{title:'估算作业',status:'todo',due,dueEstimate:estimate}}]})
  adopt(structuredClone(data));await settle()
+ // 从日历点击估算任务，打开真实编辑器并等待渲染。
  const open=async()=>{
   const event=calendar.getEvents().find(e=>e.id==='task/estimate')!
   calendar.getOption('eventClick')!({event,el:document.createElement('div'),jsEvent:new MouseEvent('click'),view:calendar.view})
@@ -206,6 +224,7 @@ it('edits and deletes persisted schedules without task state or course exception
 
 it('keeps the schedule draft after a revision failure and rejects reversed intervals before IPC',async()=>{
  await button('新建安排');await button('日程');await field('名称','保留草稿');await field('开始时间','2026-11-24T14:00');await field('结束时间','2026-11-24T13:00')
+ // 只统计写入命令，以区分表单校验是否在 IPC 之前拦截。
  const commits=()=>boundary.invoke.mock.calls.filter(([name])=>name==='commit').length
  host.querySelector('form')!.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));await settle()
  expect(commits()).toBe(0);expect(host.querySelector('[role="alert"]')?.textContent).toContain('结束时间须晚于开始时间')
@@ -291,6 +310,7 @@ it('shows course start/end points, removes homepage export, and exposes export/i
 it('keeps six course colours distinct across a full semester, repeated dates, views and boundary points without recolouring other kinds',async()=>{
  const courseIds=Array.from({length:6},(_,index)=>`semester-course-${index}`)
  const titles=courseIds.map((_,index)=>`学期课程 ${index+1}`)
+ // 构造带单一因果版本的实体，供整学期配色场景使用。
  const entity=(id:string,kind:Workspace['entities'][number]['kind'],payload:Record<string,unknown>):Workspace['entities'][number]=>({
   id,kind,revision:1,versions:[{versionId:`${id}:1`,clock:{synthetic:1},deleted:false,payload}],
  })
@@ -299,8 +319,8 @@ it('keeps six course colours distinct across a full semester, repeated dates, vi
   ...courseIds.map((id,index)=>entity(id,'course',{
    id,semesterId:'colour-semester',sourceId:id,source:'file',externalId:null,title:titles[index],teacher:null,location:`教室 ${index+1}`,
    weekday:index+1,startSection:1,endSection:1,
-   // Every course repeats through the semester, but weeks 2–7 each expose
-   // only one: assigning colours from the visible range would recolour it.
+   // 每门课都贯穿整个学期，但第 2–7 周每周只显示其中一门课：
+   // 如果只按当前可见范围分配颜色，同一门课的颜色就会改变。
    weeks:[1,index+2,...Array.from({length:9},(_,week)=>week+8)],
   })),
   entity('colour-task','task',{title:'配色任务',status:'todo',due:'2026-11-25T12:30:00+08:00'}),
@@ -308,8 +328,10 @@ it('keeps six course colours distinct across a full semester, repeated dates, vi
  ]
  data.workspaceRevision++
  adopt(structuredClone(data));await settle()
+ // 按标题查出当前视图中对应的事件块，可同时找到多课次或两个边界点。
  const tiles=(title:string)=>[...host.querySelectorAll<HTMLElement>('.fc-event')].filter(el=>el.querySelector('.calendar-event-title')?.textContent===title)
  const courseColours=new Map<string,string>()
+ // 检查课程在当前视图的配色与初始分配一致，且确实应用到可见样式。
  const assertCourse=(index:number)=>{
   const rendered=tiles(titles[index]!)
   expect(rendered.length,`${titles[index]} renders in ${calendar.view.type}`).toBeGreaterThan(0)
@@ -318,8 +340,8 @@ it('keeps six course colours distinct across a full semester, repeated dates, vi
    const colour=tile.dataset.courseColor!
    expect(colour).toMatch(/^[1-6]$/)
    expect(colour).toBe(courseColours.get(courseIds[index]!))
-   // These are the outer event's actual fills, not jsdom computed styles
-   // or metadata that could remain correct while every block looks alike.
+   // 这里检查的是事件外层元素实际使用的填充色，而不是 jsdom 的计算样式
+   // 或元数据；即使所有事件块看起来都一样，元数据仍可能是对的。
    expect(tile.style.backgroundColor).toBe(`var(--color-course-${colour}-bg)`)
    expect(tile.style.borderColor).toBe(`var(--color-course-${colour}-border)`)
    expect(tile.style.color).toBe(`var(--color-course-${colour}-text)`)
@@ -333,6 +355,7 @@ it('keeps six course colours distinct across a full semester, repeated dates, vi
  expect(new Set(courseColours.values()).size).toBe(6)
  expect(new Set(titles.map(title=>tiles(title)[0]!.style.backgroundColor)).size).toBe(6)
  courseIds.forEach((_,index)=>assertCourse(index))
+ // 验证任务和纪念日仍使用各自的颜色，没有套用课程配色。
  const assertOtherKinds=()=>{
   for(const [title,kind] of [['配色任务','task'],['配色纪念日','observance']] as const){
    const rendered=tiles(title)
@@ -356,8 +379,8 @@ it('keeps six course colours distinct across a full semester, repeated dates, vi
   expect([...host.querySelectorAll<HTMLElement>('.fc-event[data-event-kind="course"]')].map(tile=>tile.querySelector('.calendar-event-title')?.textContent)).toEqual([titles[index]])
   assertCourse(index)
  }
- // The final teaching week still uses the original identities, including
- // when the same occurrence becomes separate start/end event elements.
+ // 最后一个教学周仍使用最初分配的标识配色，即使同一课次被拆成
+ // 分别表示开始和结束的两个事件元素。
  calendar.gotoDate('2027-03-08');await settle()
  courseIds.forEach((_,index)=>assertCourse(index))
  await button('只看起止')

@@ -9,12 +9,15 @@ import { taskCalendarEvents } from '../tasks/task-calendar'
 
 const semester: Semester = { id: 'semester', name: '学期', timezone: 'Asia/Shanghai', week1Monday: '2026-09-07', weekCount: 16, sections: [{ section: 1, start: '08:00', end: '09:00' }] }
 const course: CoursePattern = { id: 'course', sourceId: 'file', semesterId: semester.id, source: 'file', externalId: null, title: '课程', teacher: null, location: null, weekday: 1, startSection: 1, endSection: 1, weeks: [1, 2, 3] }
+// 构造带固定修订号的测试实体，空载荷表示已删除。
 function entity(id: string, kind: Entity['kind'], payload: Record<string, unknown> | null): Entity {
  return { id, kind, revision: 7, versions: [{ versionId: 'A:7', clock: { A: 7 }, deleted: payload === null, payload }] }
 }
+// 构造含同一学期两门课的测试工作区，用于检查取消是否影响其他课程。
 function fixture(): Workspace {
- return { workspaceId: 'workspace', workspaceRevision: 7, deviceId: 'A', settings: { cloudEnabled: false, xxtEnabled: false }, entities: [entity(semester.id, 'semester', { ...semester }), entity(course.id, 'course', { ...course }), entity('other', 'course', { ...course, id: 'other' })] }
+ return { workspaceId: 'workspace', workspaceRevision: 7, deviceId: 'A', settings: { xxtEnabled: false }, entities: [entity(semester.id, 'semester', { ...semester }), entity(course.id, 'course', { ...course }), entity('other', 'course', { ...course, id: 'other' })] }
 }
+// 在测试工作区应用命令，仅替换命令指向的实体。
 function apply(workspace: Workspace, action: CalendarMutation) {
  const command = action.command
  return { ...workspace, entities: [...workspace.entities.filter(item => item.id !== command.id), entity(command.id, command.kind, command.deleted ? null : command.payload)] }

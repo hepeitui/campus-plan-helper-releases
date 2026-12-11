@@ -11,8 +11,7 @@ export interface Workspace {
   workspaceRevision: number
   deviceId: string
   entities: Entity[]
-  // cloudEnabled is retained only for legacy SQLite/file compatibility.
-  settings: { cloudEnabled: boolean; xxtEnabled: boolean }
+  settings: { xxtEnabled: boolean }
 }
 export interface Command { id: string; kind: EntityKind; deleted: boolean; payload: Record<string, unknown> | null }
 export interface ImportDraft { workspaceId: string; generation: string; fingerprint: string; commands: Command[] }

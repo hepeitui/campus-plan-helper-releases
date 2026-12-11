@@ -22,28 +22,34 @@ export type CourseException = { id: string; courseId: string; originalDate: stri
 )
 export type CourseOccurrence = { id: string; courseId: string; originalDate: string; date: string; start: string; end: string; title: string; teacher: string | null; location: string | null; importDetails?: string; occurrenceKind: 'normal' | 'move' | 'extra'; exceptionId: string | null }
 const dayMs = 86400000
+// 校验真实的日历日期，并转成从 UTC 纪元起算的天数。
 export function dateDay(date: string): number {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error(t('validation.date-format'))
   const value = Date.parse(`${date}T00:00:00Z`)
   if (!Number.isFinite(value) || new Date(value).toISOString().slice(0, 10) !== date) throw new Error(t('validation.invalid-date'))
   return value / dayMs
 }
+// 在纯日期上加减整数天，不受设备时区影响。
 export function addDays(date: string, days: number): string {
   if (!Number.isInteger(days)) throw new Error(t('validation.integer-days'))
   return new Date((dateDay(date) + days) * dayMs).toISOString().slice(0, 10)
 }
+// 按上海时间取出给定时刻对应的日历日期。
 export function shanghaiDate(instant: string | number | Date): string {
   const value = new Date(instant).getTime()
   if (!Number.isFinite(value)) throw new Error(t('validation.invalid-time'))
   return new Date(value + 8 * 3600000).toISOString().slice(0, 10)
 }
+// 校验日期和钟点，再拼成带上海时区偏移的时刻字符串。
 export function shanghaiTimestamp(date: string, time: string): string {
   dateDay(date); validateTime(time)
   return `${date}T${time}:00+08:00`
 }
+// 限制学校钟点为有效的 24 小时制 HH:mm。
 function validateTime(time: string): void {
   if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) throw new Error(t('validation.clock-format'))
 }
+// 解析中文周次文本中的区间、单周和双周，返回学期内去重且升序的周次。
 export function parseWeeks(input: string, weekCount = 60): number[] {
   if (!Number.isInteger(weekCount) || weekCount < 1 || weekCount > 60) throw new Error(t('validation.week-count'))
   const normalized = input.trim().replace(/[（]/g, '(').replace(/[）]/g, ')').replace(/[，、；;]/g, ',').replace(/[～~—–至]/g, '-').replace(/\s+/g, '')
@@ -59,6 +65,7 @@ export function parseWeeks(input: string, weekCount = 60): number[] {
   if (!weeks.size) throw new Error(t('validation.empty-weeks'))
   return [...weeks].sort((a, b) => a - b)
 }
+// 校验上海时区、首周周一、总周数以及节次编号和作息时段。
 export function validateSemester(semester: Semester): void {
   if (!semester.name.trim() || semester.timezone !== 'Asia/Shanghai' || (dateDay(semester.week1Monday) + 3) % 7 !== 0) throw new Error(t('validation.semester-anchor'))
   if (!Number.isInteger(semester.weekCount) || semester.weekCount < 1 || semester.weekCount > 60 || !semester.sections.length) throw new Error(t('validation.semester-incomplete'))
@@ -69,6 +76,7 @@ export function validateSemester(semester: Semester): void {
     seen.add(section.section)
   }
 }
+// 确认课程归属该学期，且教学周、节次和实际起止时间均可展开。
 export function validateCourse(course: CoursePattern, semester: Semester): void {
   validateSemester(semester)
   if (course.semesterId !== semester.id || !course.title.trim() || !course.sourceId.trim() || !['ncst', 'file'].includes(course.source)) throw new Error(t('validation.invalid-course'))
@@ -79,11 +87,13 @@ export function validateCourse(course: CoursePattern, semester: Semester): void 
   const end = semester.sections.find(s => s.section === course.endSection)!.end
   if (start >= end) throw new Error(t('validation.course-end-after-start'))
 }
+// 按学期作息展开课程，再应用停课、调课和补课例外并按开始时间排序。
 export function expandCourse(course: CoursePattern, semester: Semester, exceptions: CourseException[] = []): CourseOccurrence[] {
   validateCourse(course, semester)
   const start = semester.sections.find(s => s.section === course.startSection)!.start
   const end = semester.sections.find(s => s.section === course.endSection)!.end
   const occurrences = new Map<string, CourseOccurrence>()
+  // 以指定日期、钟点及例外信息构造一节课，沿用原课程的展示信息。
   const make = (id: string, originalDate: string, date: string, from: string, to: string, occurrenceKind: CourseOccurrence['occurrenceKind'] = 'normal', exceptionId: string | null = null): CourseOccurrence => ({ id, courseId: course.id, originalDate, date, start: shanghaiTimestamp(date, from), end: shanghaiTimestamp(date, to), title: course.title, teacher: course.teacher, location: course.location, ...(course.importDetails ? { importDetails: course.importDetails } : {}), occurrenceKind, exceptionId })
   for (const week of course.weeks) {
     const date = addDays(semester.week1Monday, (week - 1) * 7 + course.weekday - 1)

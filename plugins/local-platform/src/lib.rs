@@ -9,7 +9,7 @@ pub struct PrivateRoot {
     pub path: PathBuf,
 }
 
-// Deliberately not Serialize or Debug: the binding secret must never reach WebView/logs.
+// 有意不实现 Serialize 或 Debug：绑定秘密绝不能进入 WebView 或日志。
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkspaceIdentity {
@@ -19,8 +19,8 @@ pub struct WorkspaceIdentity {
     pub rotated: bool,
 }
 
-/// Unverified visible table text only; the client must ask for manual column mapping.
-/// No HTML, session, stable account identity or automatic school schema is returned.
+/// 仅返回未经验证的可见表格文本；客户端必须请用户手动映射各列。
+/// 不返回 HTML、会话、稳定的账号标识，也不自动提供学校的数据结构。
 #[derive(Deserialize, serde::Serialize)]
 pub struct SchoolCapture {
     pub status: String,
@@ -49,6 +49,7 @@ pub struct AppUpdateInstallResult {
     pub status: String,
 }
 
+// 将 Android 安装错误归为已知错误码和中文提示，不向界面传递原始错误详情。
 #[cfg(target_os = "android")]
 fn app_update_error(error: impl std::fmt::Display) -> String {
     let detail = error.to_string();
@@ -77,6 +78,7 @@ pub struct LocalPlatform<R: Runtime> {
 }
 
 impl<R: Runtime> LocalPlatform<R> {
+    // 查询 Android 已安装版本、设备兼容信息和安装权限，供更新流程选择安装包。
     pub fn app_update_installation_info(&self) -> Result<AppUpdateInstallationInfo, String> {
         #[cfg(target_os = "android")]
         { self.handle.run_mobile_plugin("appUpdateInstallationInfo", ()).map_err(app_update_error) }
@@ -84,6 +86,7 @@ impl<R: Runtime> LocalPlatform<R> {
         { Err("ANDROID_ONLY".into()) }
     }
 
+    // 请求 Android 校验缓存中的更新包是否符合预期版本和架构，不启动安装。
     pub fn validate_app_update(&self, path: &str, expected_version_code: u64, expected_abi: &str) -> Result<(), String> {
         #[cfg(target_os = "android")]
         { self.handle.run_mobile_plugin("validateAppUpdate", serde_json::json!({
@@ -93,6 +96,7 @@ impl<R: Runtime> LocalPlatform<R> {
         { let _ = (path, expected_version_code, expected_abi); Err("ANDROID_ONLY".into()) }
     }
 
+    // 让 Android 校验更新包并尝试交给系统安装器，返回原生处理状态。
     pub fn install_app_update(&self, path: &str, expected_version_code: u64, expected_abi: &str) -> Result<AppUpdateInstallResult, String> {
         #[cfg(target_os = "android")]
         { self.handle.run_mobile_plugin("installAppUpdate", serde_json::json!({
@@ -102,6 +106,7 @@ impl<R: Runtime> LocalPlatform<R> {
         { let _ = (path, expected_version_code, expected_abi); Err("ANDROID_ONLY".into()) }
     }
 
+    // 打开 Android 的应用安装权限设置页，并返回打开操作的结果。
     pub fn open_app_update_install_settings(&self) -> Result<(), String> {
         #[cfg(target_os = "android")]
         { self.handle.run_mobile_plugin("openAppUpdateInstallSettings", ()).map_err(app_update_error) }
@@ -109,12 +114,14 @@ impl<R: Runtime> LocalPlatform<R> {
         { Err("ANDROID_ONLY".into()) }
     }
 
+    // 只把申请通知权限和打开自动化设置两种学习通操作转给 Android 插件。
     #[cfg(target_os = "android")]
     pub fn xxt_native(&self, command: &str, args: serde_json::Value) -> Result<serde_json::Value,String> {
         if !matches!(command,"requestXxtNotifications"|"openXxtSettings") { return Err("XXT_COMMAND_INVALID".into()); }
         self.handle.run_mobile_plugin(command,args).map_err(|_|"学习通原生操作失败".into())
     }
-    /// Called only by the trusted Rust shell with bundled, manifest-selected sources.
+    // 用可信外壳选定的学校和适配资源启动 Android 教务导入会话。
+    /// 仅由可信 Rust 外壳调用，使用随应用打包且由清单选定的资源。
     pub fn open_school_import(&self, school_key: String, entry_url: Option<String>,
         protocol: Option<String>, adapter_id: Option<String>, adapter_script: Option<String>,
         host_script: &str) -> Result<(), String> {
@@ -128,6 +135,7 @@ impl<R: Runtime> LocalPlatform<R> {
           Err("ANDROID_ONLY".into()) }
     }
 
+    // 关闭 Android 教务导入界面，结束当前导入会话。
     pub fn close_school_import(&self) -> Result<(), String> {
         #[cfg(target_os = "android")]
         { self.handle.run_mobile_plugin("closeSchool", ()).map_err(|_| "SCHOOL_CAPTURE_CANCELLED".to_string()) }
@@ -135,12 +143,14 @@ impl<R: Runtime> LocalPlatform<R> {
         { Err("ANDROID_ONLY".into()) }
     }
 
+    // 让当前 Android 教务导入会话重新打开学校入口页，取消进行中的采集。
     pub fn navigate_school_import(&self) -> Result<(), String> {
         #[cfg(target_os = "android")]
         { self.handle.run_mobile_plugin("navigateSchool", ()).map_err(|_| "SCHOOL_FORMAT_UNSUPPORTED".to_string()) }
         #[cfg(not(target_os = "android"))]
         { Err("ANDROID_ONLY".into()) }
     }
+    // 获取教务页面的可见表格文本，不返回登录会话，也不推断列含义。
     pub fn capture_school(&self) -> Result<SchoolCapture, String> {
         #[cfg(target_os = "android")]
         {
@@ -156,6 +166,7 @@ impl<R: Runtime> LocalPlatform<R> {
         { Err("ANDROID_ONLY".into()) }
     }
 
+    // 向 Android 插件取得应用私有根目录，供原生存储使用。
     pub fn get_private_root(&self) -> Result<PrivateRoot, String> {
         #[cfg(target_os = "android")]
         { self.handle.run_mobile_plugin("getPrivateRoot", ()).map_err(|_| "PRIVATE_STORAGE_UNAVAILABLE".into()) }
@@ -163,6 +174,7 @@ impl<R: Runtime> LocalPlatform<R> {
         { Err("ANDROID_ONLY".into()) }
     }
 
+    // 从 Android 安全存储取得该工作区的身份及绑定秘密，只交给 Rust 外壳。
     pub fn get_workspace_identity(&self, workspace_id: &str) -> Result<WorkspaceIdentity, String> {
         #[cfg(target_os = "android")]
         {
@@ -175,34 +187,40 @@ impl<R: Runtime> LocalPlatform<R> {
         #[cfg(not(target_os = "android"))]
         { let _ = workspace_id; Err("ANDROID_ONLY".into()) }
     }
+    // 按键从 Android 安全存储读取凭据，未找到时返回空值。
     #[cfg(target_os = "android")]
     pub fn vault_load(&self, key: &str) -> Result<Option<Vec<u8>>, String> {
         #[derive(serde::Serialize)] struct Request<'a> { key: &'a str }
         #[derive(Deserialize)] struct Response { bytes: Option<Vec<u8>> }
         self.handle.run_mobile_plugin::<Response>("vaultLoad", Request { key }).map(|v|v.bytes).map_err(|_|"SECURE_STORAGE_UNAVAILABLE".into())
     }
+    // 通过 Android 插件在安全存储中保存指定键的凭据字节。
     #[cfg(target_os = "android")]
     pub fn vault_store(&self, key: &str, bytes: &[u8]) -> Result<(), String> {
         #[derive(serde::Serialize)] struct Request<'a> { key: &'a str, bytes: &'a [u8] }
         self.handle.run_mobile_plugin::<()>("vaultStore", Request {key,bytes}).map_err(|_|"SECURE_STORAGE_UNAVAILABLE".into())
     }
+    // 通知 Android 插件删除指定键对应的安全存储凭据。
     #[cfg(target_os = "android")]
     pub fn vault_remove(&self, key: &str) -> Result<(), String> {
         #[derive(serde::Serialize)] struct Request<'a> { key: &'a str }
         self.handle.run_mobile_plugin::<()>("vaultRemove",Request{key}).map_err(|_|"SECURE_STORAGE_UNAVAILABLE".into())
     }
+    // 将已暂存的记录包和校验摘要交给 Android 保存流程，返回用户是否保存。
     #[cfg(target_os = "android")]
     pub fn save_backup(&self, name: &str, path: &std::path::Path, hash: &str) -> Result<bool,String> {
         #[derive(serde::Serialize)] struct Request<'a> {name:&'a str,path:&'a std::path::Path,hash:&'a str}
         #[derive(Deserialize)] struct Response {saved:bool}
         self.handle.run_mobile_plugin::<Response>("saveBackup",Request{name,path,hash}).map(|v|v.saved).map_err(|_|"BACKUP_FILE_ERROR".into())
     }
+    // 把日历内容交给 Android 文档选择器保存，并区分保存与取消。
     #[cfg(target_os = "android")]
     pub fn save_calendar(&self, payload: &str) -> Result<bool,String> {
         #[derive(serde::Serialize)] struct Request<'a> {payload:&'a str}
         #[derive(Deserialize)] struct Response {saved:bool}
         self.handle.run_mobile_plugin::<Response>("saveCalendar",Request{payload}).map(|v|v.saved).map_err(|_|"TIMETABLE_FILE_ERROR".into())
     }
+    // 请求 Android 选择记录包并暂存到应用内，返回暂存路径或取消。
     #[cfg(target_os = "android")]
     pub fn open_backup(&self) -> Result<Option<PathBuf>,String> {
         #[derive(Deserialize)] struct Response {path:Option<PathBuf>}
@@ -211,18 +229,22 @@ impl<R: Runtime> LocalPlatform<R> {
 }
 
 pub trait LocalPlatformExt<R: Runtime> {
+    // 提供从 Tauri 应用或窗口访问已注册本地平台能力的接口。
     fn local_platform(&self) -> &LocalPlatform<R>;
 }
 
 impl<R: Runtime, T: Manager<R>> LocalPlatformExt<R> for T {
+    // 从应用托管状态借用本地平台适配器，不重新注册插件。
     fn local_platform(&self) -> &LocalPlatform<R> {
         self.state::<LocalPlatform<R>>().inner()
     }
 }
 
-// No JS invoke handlers: identity secrets are available only to the trusted Rust shell.
+// 构建本地平台插件，使可信 Rust 外壳可访问系统能力。
+// 不提供 JavaScript 调用处理器：只有可信 Rust 外壳能访问身份秘密。
 pub fn init<R: Runtime>() -> TauriPlugin<R> {
     Builder::new("local-platform")
+        // 插件启动时注册 Android 实现，并将平台适配器放入应用状态供 Rust 使用。
         .setup(|app, api| {
             #[cfg(target_os = "android")]
             let platform = LocalPlatform {
