@@ -103,6 +103,7 @@ async fn hash_signature_size_and_archive_failures_remove_files_and_never_install
         p.reject_archive.store(case=="archive",Ordering::SeqCst);
         let snapshot=e.download(&id).await.unwrap();
         assert_eq!(snapshot.status,"error","{case}");
+        assert!(matches!(e.status().await.unwrap().error_stage,Some(ErrorStage::Install)));
         let expected=match case{"hash"=>"SHA256","signature"=>"签名校验失败","oversize"=>"超过声明大小","short"=>"不完整","archive"=>"身份或版本",_=>unreachable!()};
         let error=snapshot.error.unwrap();
         assert!(error.contains(expected),"{case}: expected {expected}, got {error}");
@@ -114,7 +115,12 @@ async fn hash_signature_size_and_archive_failures_remove_files_and_never_install
 // 确认 HTTP 错误及超限清单不会被当成已是最新版，且 HTTP 错误保留旧候选。
 #[tokio::test]
 async fn http_failures_are_errors_not_up_to_date_and_preserve_retry_candidate(){
-    for code in [401,403,404,500] {let server=Server::start(code,"",vec![],None);let root=tempfile::tempdir().unwrap();let(e,_)=engine(server.config(),root.path().into());let(id,_)=seed(&e,&server.url,|_|{});let s=e.check().await.unwrap();assert_eq!(s.status,"error");assert!(s.error.unwrap().contains(&code.to_string()));assert_eq!(s.update.unwrap().id,id);}
+    for code in [401,403,404,500] {
+        let server=Server::start(code,"",vec![],None);let root=tempfile::tempdir().unwrap();let(e,_)=engine(server.config(),root.path().into());let(id,_)=seed(&e,&server.url,|_|{});
+        let s=e.check().await.unwrap();assert_eq!(s.status,"error");assert!(s.error.unwrap().contains(&code.to_string()));assert_eq!(s.update.unwrap().id,id);
+        let status=serde_json::to_value(e.status().await.unwrap()).unwrap();
+        assert_eq!(status["errorStage"].as_str(),Some("check"));
+    }
     let server=Server::start(200,"Content-Length: 65537\r\n",vec![],None);let root=tempfile::tempdir().unwrap();let(e,_)=engine(server.config(),root.path().into());assert_eq!(e.check().await.unwrap().status,"error");
 }
 // 确认重定向目标仍受更新来源约束，不会接受不可信主机或不合规地址。

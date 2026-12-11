@@ -6,11 +6,12 @@ import type { Schedule } from '../../shared/domain/workspace'
 const schedule: Schedule = { id:'meeting', title:'讨论', start:'2026-12-01T14:00:00+08:00', end:'2026-12-01T15:30:00+08:00', location:'图书馆' }
 it('preserves precise occupancy and identity without task completion state',()=>{
  const [event]=scheduleCalendarEvents([schedule])
- expect(event).toMatchObject({id:'schedule/meeting',start:schedule.start,end:schedule.end,allDay:false,classNames:['personal-event'],extendedProps:{entityId:'meeting',entityKind:'schedule',boundary:'range',location:'图书馆',actualTime:'开始 2026-12-01 14:00 / 结束 2026-12-01 15:30'}})
+ expect(event).toMatchObject({id:'schedule/meeting',start:schedule.start,end:schedule.end,allDay:false,classNames:['personal-event'],extendedProps:{entityId:'meeting',entityKind:'schedule',boundary:'range',location:'图书馆',actualTime:'开始 2026-12-01 14:00 / 结束 2026-12-01 15:30',compactTime:'14:00–15:30'}})
  expect(event.extendedProps).not.toHaveProperty('status')
 })
 it('uses half-open points for both real boundaries across midnight',()=>{
  const overnight={...schedule,start:'2026-12-01T23:30:00+08:00',end:'2026-12-02T00:30:00+08:00'}
+ expect(scheduleCalendarEvents([overnight])[0]?.extendedProps?.compactTime).toBeUndefined()
  for(const range of [{start:'2026-12-01',end:'2026-12-02'},{start:'2026-12-02',end:'2026-12-03'}]) expect(scheduleCalendarEvents([overnight],{range})).toHaveLength(1)
  const range={start:overnight.end,end:'2026-12-03'}
  expect(scheduleCalendarEvents([overnight],{range})).toEqual([])

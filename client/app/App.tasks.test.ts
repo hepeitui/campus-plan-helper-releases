@@ -33,6 +33,12 @@ vi.mock('../features/import/FileImportDialog.vue', () => ({default:{template:'<d
 vi.mock('../features/import/SchoolImportControls.vue', () => ({default:{template:'<div />'}}))
 
 let app:App, host:HTMLElement, calendar:Calendar, data:Workspace
+let mobileLayout = false
+async function usePhoneLayout(){
+ mobileLayout=true
+ window.matchMedia('(max-width: 640px)').dispatchEvent(new Event('change'))
+ await settle()
+}
 // 推进微任务与 Vue 更新队列，等安排操作反映到界面。
 async function settle(){for(let i=0;i<8;i++){await Promise.resolve();await nextTick()}}
 // 按显示文字点击按钮；类型选择框打开时优先在框内查找。
@@ -65,8 +71,9 @@ beforeEach(async()=>{
   throw new Error('Unexpected IPC '+name)
  })
  localStorage.setItem('campus-planner-onboarding-dismissed','1')
- // matchMedia 始终未匹配，且不实际注册或移除媒体查询监听。
- vi.stubGlobal('matchMedia',()=>({matches:false,addEventListener(){},removeEventListener(){}}))
+ mobileLayout = false
+ const phoneQuery=Object.defineProperty(new EventTarget(),'matches',{get:()=>mobileLayout})
+ vi.stubGlobal('matchMedia',()=>phoneQuery)
  // observe 和 disconnect 接受尺寸观察器的订阅与清理调用，但不触发布局回调。
  vi.stubGlobal('ResizeObserver',class{observe(){} disconnect(){}})
  // requestAnimationFrame 只返回固定编号，cancelAnimationFrame 不做实际取消。
@@ -179,10 +186,9 @@ it.each(['minute','second'] as const)('preserves %s estimate provenance for titl
  expect(data.entities[0].versions[0].payload).not.toHaveProperty('dueEstimate')
 })
 
-it('requires a type at all three entry points and cancels without writing',async()=>{
- const entries=[...host.querySelectorAll<HTMLButtonElement>('button')].filter(b=>b.textContent==='新建安排')
- for(const entry of entries){entry.click();await settle();expect(host.querySelector('[aria-labelledby="creation-title"]')).not.toBeNull();await button('取消')}
- await button('任务');await button('新建安排');await button('取消')
+it('opens the desktop and task-page type choosers and cancels without writing',async()=>{
+ await button('新建安排');await button('取消')
+ await button('任务');await button('新建任务');await button('取消')
  expect(data.entities).toEqual([]);expect(host.querySelector('form')).toBeNull()
 })
 
@@ -206,7 +212,7 @@ it('keeps all-day schedule selection as a hint, switches task-page schedules to 
  callback('dateClick')({dateStr:'2026-11-25',allDay:true} as DateClickArg);await settle();await button('日程')
  expect(host.querySelector('[aria-label="日程编辑"]')?.textContent).toContain('选中日期：2026-11-25')
  expect([...host.querySelectorAll<HTMLInputElement>('input[type="datetime-local"]')].every(i=>!i.value)).toBe(true)
- await button('取消');await button('任务');await button('新建安排');await button('日程')
+ await button('取消');await button('任务');await button('新建任务');await button('日程')
  expect(host.querySelector('nav [aria-current="page"]')?.textContent).toContain('日历')
  adopt({...structuredClone(data),workspaceId:'different'});await settle()
  expect(host.querySelector('form')).toBeNull();expect(host.querySelector('[aria-labelledby="creation-title"]')).toBeNull()
@@ -421,12 +427,77 @@ it('keeps the browsed date when switching calendar views and returns today only 
  expect(calendar.getDate().toLocaleDateString('en-CA',{timeZone:'Asia/Shanghai'})).toBe('2026-11-25')
 })
 
-it('opens the actual type chooser from the fourth mobile navigation action without changing page',async()=>{
- await button('任务')
- host.querySelector<HTMLButtonElement>('nav .mobile-create')!.click();await settle()
- expect(host.querySelector('nav [aria-current="page"]')?.textContent).toBe('任务')
+it('keeps the bottom navigation for destinations and creates a schedule from the calendar header',async()=>{
+ await usePhoneLayout()
+ expect([...host.querySelectorAll('nav button')].map(button=>button.textContent)).toEqual(['日历','任务','设置'])
+ host.querySelector<HTMLButtonElement>('.mobile-create')!.click();await settle()
  await button('日程')
  expect(host.querySelector('[aria-label="日程编辑"]')).not.toBeNull()
  expect(host.querySelector('nav [aria-current="page"]')?.textContent).toBe('日历')
  expect(data.entities).toEqual([])
+})
+
+it('uses the phone date panel to jump to today in any view, and the display panel to filter without changing dates',async()=>{
+ await usePhoneLayout()
+ const dateButton=host.querySelector<HTMLButtonElement>('[aria-controls="calendar-period-panel"]')!
+ const displayButton=host.querySelector<HTMLButtonElement>('[aria-controls="calendar-display-panel"]')!
+ const date=()=>calendar.getDate().toLocaleDateString('en-CA',{timeZone:'Asia/Shanghai'})
+ for(const [view,periodStart] of [['dayGridMonth','2026-11-01'],['timeGridWeek','2026-11-23'],['timeGridDay','2026-11-25']]){
+  calendar.gotoDate('2027-03-17');await settle()
+  dateButton.click();await settle();expect(dateButton.getAttribute('aria-expanded')).toBe('true')
+  host.querySelector<HTMLButtonElement>(`[data-calendar-view="${view}"]`)!.click();await settle()
+  expect(calendar.view.type).toBe(view)
+  expect(calendar.view.currentStart.toLocaleDateString('en-CA',{timeZone:'Asia/Shanghai'})).toBe(periodStart)
+  expect(dateButton.getAttribute('aria-expanded')).toBe('false')
+ }
+ adopt({...data,entities:[{id:'scheduled',kind:'schedule',revision:1,versions:[{versionId:'1',clock:{synthetic:1},deleted:false,payload:{title:'讨论',start:'2026-11-25T10:00:00+08:00',end:'2026-11-25T11:00:00+08:00'}}]}]});await settle()
+ expect(calendar.getEvents().map(event=>event.title)).toContain('讨论')
+ dateButton.click();displayButton.click();await settle()
+ expect(dateButton.getAttribute('aria-expanded')).toBe('false')
+ expect(displayButton.getAttribute('aria-expanded')).toBe('true')
+ const taskFilter=[...host.querySelectorAll<HTMLButtonElement>('#calendar-display-panel button')].find(button=>button.textContent==='任务')!
+ taskFilter.click();await settle();expect(calendar.getEvents()).toHaveLength(0)
+ expect(date()).toBe('2026-11-25')
+ taskFilter.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));await settle()
+ expect(displayButton.getAttribute('aria-expanded')).toBe('false')
+ displayButton.click();await settle()
+ host.querySelector('.calendar-sheet')!.dispatchEvent(new Event('pointerdown',{bubbles:true}));await settle()
+ expect(displayButton.getAttribute('aria-expanded')).toBe('false')
+})
+
+it.each([
+ ['timeGridDay','2026-11-25','2026-11-26'],
+ ['timeGridWeek','2026-11-23','2026-11-30'],
+ ['dayGridMonth','2026-11-01','2026-12-01'],
+] as const)('swipes one %s period in either direction and ignores vertical, cancelled, and multi-touch gestures',async(view,current,next)=>{
+ await usePhoneLayout()
+ host.querySelector<HTMLButtonElement>(`[data-calendar-view="${view}"]`)!.click();await settle()
+ const sheet=host.querySelector('.calendar-sheet')!
+ const date=()=>calendar.view.currentStart.toLocaleDateString('en-CA',{timeZone:'Asia/Shanghai'})
+ type TouchPoint = { clientX:number; clientY:number; identifier:number }
+ const point=(clientX:number,clientY:number,identifier=1):TouchPoint=>({clientX,clientY,identifier})
+ const send=(type:string,touches:TouchPoint[],changedTouches=touches)=>{
+  const event=new Event(type,{bubbles:true,cancelable:true})
+  Object.defineProperties(event,{touches:{value:touches},changedTouches:{value:changedTouches}})
+  sheet.dispatchEvent(event)
+  return event
+ }
+ const swipe=async (x:number,y:number)=>{
+  send('touchstart',[point(150,100)])
+  send('touchmove',[point((150+x)/2,(100+y)/2)])
+  const end=send('touchend',[],[point(x,y)])
+  await settle()
+  return end
+ }
+ const end=await swipe(70,103);expect(date()).toBe(next)
+ callback('dateClick')({dateStr:'2026-11-25',allDay:true,jsEvent:end} as DateClickArg)
+ await settle();expect(host.querySelector('.creation-dialog')).toBeNull()
+ await swipe(230,100);expect(date()).toBe(current)
+ await swipe(150,190);await swipe(100,155);await swipe(125,101)
+ send('touchstart',[point(150,100)])
+ send('touchcancel',[],[point(70,100)])
+ send('touchend',[],[point(70,100)])
+ send('touchstart',[point(150,100),point(220,100,2)])
+ send('touchend',[],[point(70,100)])
+ await settle();expect(date()).toBe(current)
 })

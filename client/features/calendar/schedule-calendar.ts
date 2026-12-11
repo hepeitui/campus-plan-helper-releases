@@ -16,7 +16,6 @@ export function scheduleCalendarEvents(schedules: Schedule[], options: { range?:
     const interval = new ScheduleItem(schedule).interval()
     if (!interval) return []
     const { start, end } = interval
-    const actualTime = t('calendar.actual-time-range', { start: DateTime.fromISO(schedule.start).setZone('Asia/Shanghai').toFormat('yyyy-MM-dd HH:mm'), end: DateTime.fromISO(schedule.end).setZone('Asia/Shanghai').toFormat('yyyy-MM-dd HH:mm') })
     if (options.boundariesOnly) {
       return (['start', 'end'] as const).filter(boundary => {
         const point = boundary === 'start' ? start : end
@@ -28,11 +27,15 @@ export function scheduleCalendarEvents(schedules: Schedule[], options: { range?:
       }))
     }
     if (end <= from || start >= to) return []
+    const localStart = DateTime.fromMillis(start, { zone: 'Asia/Shanghai' })
+    const localEnd = DateTime.fromMillis(end, { zone: 'Asia/Shanghai' })
+    const actualTime = t('calendar.actual-time-range', { start: localStart.toFormat('yyyy-MM-dd HH:mm'), end: localEnd.toFormat('yyyy-MM-dd HH:mm') })
+    const compactTime = localStart.hasSame(localEnd, 'day') ? `${localStart.toFormat('HH:mm')}–${localEnd.toFormat('HH:mm')}` : undefined
     return [{
       id: `schedule/${schedule.id}`, title: schedule.title,
       start: schedule.start, end: schedule.end, allDay: false,
       classNames: ['personal-event'],
-      extendedProps: { entityId: schedule.id, entityKind: 'schedule', boundary: 'range', actualTime, location: schedule.location },
+      extendedProps: { entityId: schedule.id, entityKind: 'schedule', boundary: 'range', actualTime, compactTime, location: schedule.location },
     }]
   })
 }

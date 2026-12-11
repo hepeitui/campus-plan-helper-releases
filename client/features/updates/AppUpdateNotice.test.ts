@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-// 验证更新通知将说明作为惰性文本展示，并要求明确保存后安装动作。
-// 覆盖下载失败后的进度与设置重挂载，避免丢失错误或自动重启安装。
+// 验证检查失败只在设置提示，更新通知保留缓存版本及独立的下载／安装错误。
+// 更新说明作为文本展示，只有明确确认才下载并交给安装器。
 import { afterEach, expect, it, vi } from 'vitest'
 import { createApp, nextTick, type App } from 'vue'
 import AppUpdateNotice from './AppUpdateNotice.vue'
@@ -19,29 +19,42 @@ vi.mock('@tauri-apps/plugin-updater', () => ({ check: mocks.check }))
 const apps: App[] = []
 // 卸载已登记的更新界面，释放组件引用并清空测试页面。
 afterEach(() => { apps.forEach(app => app.unmount()); apps.length = 0; document.body.innerHTML = '' })
+const flush = async () => { for (let i = 0; i < 16; i++) await Promise.resolve(); await nextTick() }
 
-it('keeps notes inert, requires explicit save-and-install action, and preserves failed progress across settings remounts', async () => {
+it('keeps startup and manual check failures in settings and leaves the cached release installable', async () => {
   mocks.check.mockResolvedValue({ version: '2.0.0', body: '<img src=x onerror=alert(1)>', close: vi.fn(), downloadAndInstall: mocks.install })
+  mocks.check.mockRejectedValueOnce(new Error('startup offline'))
   // 模拟总大小未知的下载，报告一块数据后以签名校验失败结束。
   mocks.install.mockImplementation(async (event: (event: DownloadEvent) => void) => {
     event({ event: 'Started', data: {} })
     event({ event: 'Progress', data: { chunkLength: 2048 } })
     throw new Error('signature rejected')
   })
-  await appUpdates.check()
+  await appUpdates.start()
   const host = document.createElement('div'); document.body.append(host)
   const notice = createApp(AppUpdateNotice); apps.push(notice); notice.mount(host)
   const settingsHost = document.createElement('div'); document.body.append(settingsHost)
   let settings = createApp(AppUpdateSettings); settings.mount(settingsHost)
-  await nextTick()
+  await flush()
+  expect(host.querySelector('section')).toBeNull()
+  expect(settingsHost.querySelector('[role=alert]')?.textContent).toContain('startup offline')
+  settingsHost.querySelector('button')!.click()
+  await flush()
+  expect(settingsHost.querySelector('[role=alert]')).toBeNull()
+  expect(host.textContent).toContain('2.0.0')
+  mocks.check.mockRejectedValueOnce(new Error('manual check offline'))
+  settingsHost.querySelector('button')!.click()
+  await flush()
+  expect(settingsHost.querySelector('[role=alert]')?.textContent).toContain('manual check offline')
+  expect(host.querySelector('[role=alert]')).toBeNull()
+  expect(host.textContent).toContain('2.0.0')
   expect(host.querySelector('img')).toBeNull()
   expect(host.textContent).toContain('<img src=x onerror=alert(1)>')
   expect(mocks.install).not.toHaveBeenCalled()
   const install = host.querySelector('button')!
   expect(install.textContent).toContain('已保存，确认下载并退出安装')
   install.click()
-  for (let i = 0; i < 8; i++) await Promise.resolve()
-  await nextTick()
+  await flush()
   expect(host.querySelector('[role=alert]')?.textContent).toContain('signature rejected')
   expect(appUpdates.state.status).toBe('error')
   expect(appUpdates.state.total).toBeUndefined()
@@ -51,6 +64,6 @@ it('keeps notes inert, requires explicit save-and-install action, and preserves 
   settings = createApp(AppUpdateSettings); apps.push(settings); settings.mount(settingsHost)
   await nextTick()
   expect(settingsHost.textContent).toContain('2.0.0')
-  expect(mocks.check).toHaveBeenCalledTimes(1)
+  expect(mocks.check).toHaveBeenCalledTimes(3)
   expect(mocks.install).toHaveBeenCalledTimes(1)
 })

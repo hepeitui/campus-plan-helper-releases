@@ -24,12 +24,15 @@ onMounted(() => { void appUpdates.initialize().then(() => appUpdates.refresh()) 
 <template v-else-if="state.platform === 'windows' || state.platform === 'android'">
 <label class="update-preference"><input type="checkbox" :checked="state.autoCheck" @change="appUpdates.setAutoCheck(($event.target as HTMLInputElement).checked)">{{ t('updates.auto-check') }}</label>
 <p v-if="state.preferenceError" role="alert">{{ state.preferenceError }}</p>
-<button type="button" :disabled="busy" @click="appUpdates.check()">{{ state.status === 'checking' ? t('updates.checking') : state.status === 'error' ? t('updates.recheck') : t('updates.check') }}</button>
+<button type="button" :disabled="busy" @click="appUpdates.check()">{{ state.status === 'checking' ? t('updates.checking') : state.checkError ? t('updates.recheck') : t('updates.check') }}</button>
 <p v-if="state.status === 'current'" role="status">{{ t('updates.current') }}</p>
 <details class="update-help"><summary>{{ t('settings.update-help') }}</summary><p>{{ t('updates.source-hint') }}</p><p v-if="state.platform === 'android'">{{ t('updates.android-hint') }}</p></details>
 <p v-if="state.version" role="status">{{ t('updates.available', { version: state.version }) }}</p>
 </template>
 <p v-else class="muted">{{ t('updates.platform-unavailable') }}</p>
+<p v-if="state.checkError" role="alert">{{ state.checkError }}</p>
+<p v-if="state.statusError" role="alert">{{ state.statusError }}</p>
+<button v-if="state.statusError" type="button" @click="appUpdates.refresh()">{{ t('updates.refresh') }}</button>
 <p v-if="state.error" role="alert">{{ state.error }}</p>
 <button v-if="!state.initialized && state.platform !== 'browser'" type="button" @click="appUpdates.initialize()">{{ t('updates.retry-initialize') }}</button>
 </div>

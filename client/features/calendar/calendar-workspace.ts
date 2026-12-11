@@ -23,6 +23,7 @@ export function useCalendarWorkspace(input: {
   projection: ComputedRef<WorkspaceProjection | null>
   holidays: HolidayController['state']
   schoolControlsWindow: boolean
+  ignoreInteraction: (event?: Event | null) => boolean
   onCreate: (start: string, end?: string, allDay?: boolean) => void
   onOpen: (id: string, occurrence?: CourseOccurrence, occurrenceKey?: string) => void
   onReadonlyObservance: (value: { title: string; date: string }) => void
@@ -157,9 +158,9 @@ const options=computed<CalendarOptions>(()=>({
  eventOrder:'holidayOrder,start,-duration,allDay,title',eventOrderStrict:true,
  events:[...(!calendarTasksOnly.value && !calendarCoursesOnly.value && !calendarBoundariesOnly.value && holidays.value.enabled ? holidayCalendarEvents(holidays.value.holidays,{start:rangeStart.value,end:rangeEnd.value}) : []),...(!calendarTasksOnly.value && !calendarCoursesOnly.value ? observanceCalendarEvents(projection.value?.observances??[],{range:{start:rangeStart.value,end:rangeEnd.value},boundariesOnly:calendarBoundariesOnly.value}) : []),...(!calendarTasksOnly.value && !calendarObservancesOnly.value ? courseCalendarEvents.value : []),...(!calendarTasksOnly.value && !calendarObservancesOnly.value ? scheduleCalendarEvents(projection.value?.schedules??[],{range:{start:rangeStart.value,end:rangeEnd.value},boundariesOnly:calendarBoundariesOnly.value}) : []),...(!calendarCoursesOnly.value && !calendarObservancesOnly.value ? taskCalendarEvents(projection.value?.tasks??[],{range:{start:rangeStart.value,end:rangeEnd.value},boundariesOnly:calendarBoundariesOnly.value}) : [])],
  // 点击日历空白处时，用该日或时刻作为创建起点。
- dateClick:info=>input.onCreate(info.dateStr,undefined,info.allDay),
+ dateClick:info=>{if(!input.ignoreInteraction(info.jsEvent))input.onCreate(info.dateStr,undefined,info.allDay)},
  // 拖选完成后，将完整选区和全天标记交给创建入口。
- select:info=>input.onCreate(info.startStr,info.endStr,info.allDay),
+ select:info=>{if(!input.ignoreInteraction(info.jsEvent))input.onCreate(info.startStr,info.endStr,info.allDay)},
  // 点击事件时，区分只读节日与可打开的实体，并传递具体实例身份。
  eventClick:info=>{if(info.event.extendedProps.holiday)input.onReadonlyObservance({title:info.event.title,date:info.event.startStr.slice(0,10)});else input.onOpen(String(info.event.extendedProps.entityId),info.event.extendedProps.occurrence,info.event.extendedProps.occurrenceKey)},
  // 事件挂载后设置样式及读屏说明，并让键盘用户可以聚焦和打开事件。
@@ -174,7 +175,10 @@ const options=computed<CalendarOptions>(()=>({
  datesSet:info=>{calendarTitle.value=info.view.title;rangeStart.value=shanghaiDate(info.view.activeStart);rangeEnd.value=shanghaiDate(info.view.activeEnd)},
 }))
 // 切换日历视图，同时更新用于计算教学周标签的视图状态。
-function setView(value:string){view.value=value;calendar.value?.getApi().changeView(value)}
+function setView(value:string, returnToday = false){
+ view.value=value
+ calendar.value?.getApi().changeView(value, returnToday ? new Date() : undefined)
+}
 // 按方向翻到上一页、下一页，或回到今天。
 function move(direction:number){if(direction===0)calendar.value?.getApi().today();else if(direction<0)calendar.value?.getApi().prev();else calendar.value?.getApi().next()}
 // 清除 FullCalendar 中当前选中的时间范围。

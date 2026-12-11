@@ -6,7 +6,7 @@ import type { DownloadEvent } from '@tauri-apps/plugin-updater'
 
 // 构造指定阶段和安装权限的 Android 原生状态，附上固定的候选版本。
 function snapshot(status: AndroidUpdateSnapshot['status'] = 'available', canRequestInstalls = false): AndroidUpdateSnapshot {
-  return { status, update: { id: 'opaque-id', version: '2.0.0', versionCode: 20, notes: '<b>plain notes</b>', size: 1000, abi: 'aarch64' }, downloaded: 0, total: 1000, error: null, canRequestInstalls }
+  return { status, update: { id: 'opaque-id', version: '2.0.0', versionCode: 20, notes: '<b>plain notes</b>', size: 1000, abi: 'aarch64' }, downloaded: 0, total: 1000, error: null, errorStage: null, canRequestInstalls }
 }
 // 每个用例后恢复真实计时器，避免轮询测试影响其他用例。
 afterEach(() => { vi.useRealTimers() })
@@ -50,16 +50,17 @@ describe('application updater', () => {
     deps.check.mockRejectedValueOnce(new Error('network offline'))
     await controller.check()
     expect(controller.state.status).toBe('error')
-    expect(controller.state.error).toContain('network offline')
+    expect(controller.state.checkError).toContain('network offline')
     expect(controller.state.version).toBe('2.0.0')
     await controller.install()
     expect(candidate.downloadAndInstall).toHaveBeenCalledOnce()
     // 换用新的控制器：上面的更新流程已交由 Windows 安装器接管。
     const fresh = setup()
-    fresh.deps.check.mockResolvedValueOnce(null)
+    fresh.deps.check.mockRejectedValueOnce(new Error('network offline')).mockResolvedValueOnce(null)
+    await fresh.controller.check()
     await fresh.controller.check()
     expect(fresh.controller.state.status).toBe('current')
-    expect(fresh.controller.state.error).toBe('')
+    expect(fresh.controller.state.checkError).toBe('')
   })
 
   it('deduplicates installation and never reports success on a signature failure; retry remains explicit', async () => {

@@ -722,7 +722,7 @@ dd {
   }
   .rail nav {
     display: grid;
-    grid-template-columns: repeat(4,1fr);
+    grid-template-columns: repeat(3,minmax(0,1fr));
     height: var(--height-mobile-nav);
     gap: var(--space-xs)
   }
@@ -734,20 +734,6 @@ dd {
   .canvas {
     padding: 0 var(--space-lg) var(--space-2xl)
   }
-  .workspace-bar {
-    min-height: var(--height-workspace-bar-mobile);
-    gap: var(--space-md)
-  }
-  .workspace-label {
-    font-size: var(--font-size-axis);
-    margin-left: auto
-  }
-  .workspace-label span {
-    display: none
-  }
-  .local-state {
-    display: none
-  }
   .title-row {
     padding: var(--space-xl) 0;
     align-items: flex-start
@@ -758,37 +744,6 @@ dd {
   .title-row p {
     font-size: var(--font-size-small);
     max-width: var(--width-mobile-description)
-  }
-  .title-row .primary {
-    padding-inline: var(--space-inline);
-    font-size: var(--font-size-small)
-  }
-  .calendar-tools {
-    gap: var(--space-inline)
-  }
-  .date-nav {
-    width: 100%;
-    gap: var(--space-xs)
-  }
-  .date-nav h2 {
-    font-size: var(--font-size-body);
-    margin-left: auto
-  }
-  .calendar-actions {
-    width: 100%;
-    justify-content: space-between;
-    gap: var(--space-icon-label)
-  }
-  .calendar-actions .segmented {
-    padding: var(--space-2xs)
-  }
-  .segmented button {
-    min-height: var(--space-4xl);
-    padding: var(--space-icon-label) var(--space-inline)
-  }
-  .calendar-actions>button {
-    padding-inline: var(--space-action-inline);
-    font-size: var(--font-size-small)
   }
   .calendar-sheet {
     padding: 0 var(--space-xs) var(--space-compact);
@@ -802,10 +757,6 @@ dd {
   }
   .fc .fc-timegrid-slot {
     height: var(--height-calendar-slot-mobile)
-  }
-  .calendar-bottom {
-    grid-template-columns: 1fr;
-    margin-top: var(--space-xl)
   }
   .calendar-bottom header button {
     font-size: var(--font-size-small)
@@ -1093,6 +1044,71 @@ dd {
 .campus-onboarding .driver-popover-arrow-side-bottom {
   border-bottom-color: var(--color-surface);
 }
-.campus-onboarding.campus-onboarding-centered .driver-popover-arrow {
+.campus-onboarding.campus-onboarding-centered .driver-popover-arrow,
+.campus-onboarding.campus-onboarding-compact .driver-popover-arrow {
   display: none;
+}
+.driver-popover.campus-onboarding-compact {
+  --tour-inset-left: max(var(--space-md), env(safe-area-inset-left));
+  --tour-inset-right: max(var(--space-md), env(safe-area-inset-right));
+  --tour-inset-top: max(var(--space-md), env(safe-area-inset-top));
+  --tour-inset-bottom: max(var(--space-md), env(safe-area-inset-bottom));
+  --tour-edge-left: calc(var(--tour-viewport-left) + max(var(--tour-inset-left), (var(--tour-viewport-width) - var(--width-tour)) / 2));
+  --tour-edge-top: calc(var(--tour-edge-offset) + var(--tour-inset-top));
+  --tour-edge-bottom: max(calc(var(--tour-edge-offset) + var(--space-md)), var(--tour-inset-bottom));
+  flex-direction: column;
+  width: min(var(--width-tour), calc(var(--tour-viewport-width) - var(--tour-inset-left) - var(--tour-inset-right)));
+  max-width: none;
+  max-height: min(clamp(9rem, calc(var(--tour-viewport-height) * .38), 17.5rem),
+    calc(var(--tour-viewport-height) - var(--tour-inset-top) - var(--tour-inset-bottom)));
+  overflow: hidden;
+  padding: var(--space-md);
+}
+@media (max-width: 640px) {
+  .driver-popover.campus-onboarding-compact {
+    --tour-inset-bottom: calc(var(--height-mobile-nav) + var(--space-sm) + env(safe-area-inset-bottom));
+  }
+}
+.campus-onboarding-compact .driver-popover-title {
+  flex-shrink: 0;
+  min-height: var(--height-sm);
+  padding-right: var(--height-lg);
+  overflow-wrap: anywhere;
+}
+.campus-onboarding-compact .driver-popover-close-btn {
+  top: var(--space-xs);
+  right: var(--space-xs);
+}
+.campus-onboarding-compact .driver-popover-description {
+  min-height: 0;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+}
+.campus-onboarding-compact .driver-popover-description > :first-child {
+  margin-top: 0;
+}
+.campus-onboarding-compact .driver-popover-description > :last-child {
+  margin-bottom: 0;
+}
+.campus-onboarding-compact .driver-popover-description ol {
+  padding-inline-start: var(--space-xl);
+}
+.campus-onboarding-compact .driver-popover-description:focus-visible {
+  outline: var(--focus-width) solid var(--color-accent-ink);
+  outline-offset: calc(-1 * var(--focus-width));
+}
+.campus-onboarding-compact .driver-popover-footer {
+  flex: none;
+  gap: var(--space-xs) var(--space-sm);
+  margin-top: var(--space-sm);
+}
+.campus-onboarding-compact .driver-popover-navigation-btns {
+  flex-basis: auto;
+}
+.campus-onboarding-compact .driver-popover-footer button:not(.campus-onboarding-exit) {
+  padding-inline: var(--space-sm);
+}
+body.driver-active:has(.campus-onboarding-compact) .driver-overlay {
+  opacity: .4;
 }

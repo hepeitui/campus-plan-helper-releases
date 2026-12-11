@@ -137,7 +137,7 @@ async function goTo(index: number): Promise<void> {
   }
 }
 
-// 将引导弹窗限制在可视视口内，目标缺失或窄屏放不下时居中显示。
+// 手机提示贴到离目标更远的边缘；桌面仍以 Driver 的位置为准并限制在可视视口内。
 function positionPopover(popover: PopoverDOM) {
   const viewport = window.visualViewport
   const width = viewport?.width ?? document.documentElement.clientWidth
@@ -145,16 +145,33 @@ function positionPopover(popover: PopoverDOM) {
   const left = viewport?.offsetLeft ?? 0
   const top = viewport?.offsetTop ?? 0
   const wrapper = popover.wrapper
-  wrapper.style.maxHeight = `${Math.max(0, height - 32)}px`
-  wrapper.style.maxWidth = `${Math.max(0, width - 32)}px`
+  const compact = width <= 640
+  wrapper.classList.toggle('campus-onboarding-compact', compact)
+  wrapper.style.display = compact ? 'flex' : 'block'
+  wrapper.style.maxHeight = compact ? '' : `${Math.max(0, height - 32)}px`
+  wrapper.style.maxWidth = compact ? '' : `${Math.max(0, width - 32)}px`
   // 对于没有指定目标的步骤，Driver 会提供一个已挂到文档的占位元素。
-  // 只有实际配置的元素才是定位目标；使用占位元素时，弹窗应保持居中。
+  // 只有实际配置的元素才用来决定提示的位置。
   const target = tour?.getActiveStep()?.element
   const rect = target instanceof Element && target.isConnected
     ? target.getBoundingClientRect() : undefined
+  if (compact) {
+    const dockTop = rect && rect.top - top > top + height - rect.bottom
+    wrapper.classList.remove('campus-onboarding-centered')
+    wrapper.style.setProperty('--tour-viewport-width', `${width}px`)
+    wrapper.style.setProperty('--tour-viewport-height', `${height}px`)
+    wrapper.style.setProperty('--tour-viewport-left', `${left}px`)
+    wrapper.style.setProperty('--tour-edge-offset', `${dockTop ? top : Math.max(0, window.innerHeight - top - height)}px`)
+    wrapper.style.left = 'var(--tour-edge-left)'
+    wrapper.style.right = 'auto'
+    wrapper.style.top = dockTop ? 'var(--tour-edge-top)' : 'auto'
+    wrapper.style.bottom = dockTop ? 'auto' : 'var(--tour-edge-bottom)'
+    popover.description.tabIndex = 0
+    return
+  }
+  popover.description.removeAttribute('tabindex')
   const popoverHeight = wrapper.getBoundingClientRect().height
-  const center = !rect || (width <= 640
-    && Math.max(rect.top - top, top + height - rect.bottom) < popoverHeight + 24)
+  const center = !rect
   wrapper.classList.toggle('campus-onboarding-centered', center)
   if (center) {
     wrapper.style.left = `${left + Math.max(16, (width - wrapper.getBoundingClientRect().width) / 2)}px`
@@ -173,6 +190,10 @@ function positionPopover(popover: PopoverDOM) {
     }
   }
   // Driver 每次调用此函数前，都会重新计算弹窗位置和箭头的 CSS 类名。
+}
+
+function refreshPosition() {
+  if (tour?.isActive()) tour.refresh()
 }
 
 // 用主题样式和无障碍配置初始化引导组件，并开启第一步。
@@ -222,12 +243,16 @@ onMounted(() => {
     },
     onDestroyed: notifyClosed,
   })
+  window.visualViewport?.addEventListener('resize', refreshPosition)
+  window.visualViewport?.addEventListener('scroll', refreshPosition)
   void goTo(0)
 })
 
 // 宿主卸载时销毁引导，并阻止晚到的回调再通知宿主。
 onBeforeUnmount(() => {
   disposed = true
+  window.visualViewport?.removeEventListener('resize', refreshPosition)
+  window.visualViewport?.removeEventListener('scroll', refreshPosition)
   tour?.destroy()
   tour = undefined
 })

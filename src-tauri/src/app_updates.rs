@@ -91,11 +91,14 @@ pub trait Platform:Send+Sync {
 #[derive(Clone,Serialize)]
 #[serde(rename_all="camelCase")]
 pub struct Update { pub id:String,pub version:String,pub version_code:u64,pub notes:String,pub size:u64,pub abi:String }
+#[derive(Clone,Copy,Serialize)]
+#[serde(rename_all="lowercase")]
+enum ErrorStage { Check, Install }
 #[derive(Clone,Serialize)]
 #[serde(rename_all="camelCase")]
-pub struct Snapshot {pub status:String,pub update:Option<Update>,pub downloaded:u64,pub total:Option<u64>,pub error:Option<String>,pub can_request_installs:bool}
+pub struct Snapshot {pub status:String,pub update:Option<Update>,pub downloaded:u64,pub total:Option<u64>,pub error:Option<String>,error_stage:Option<ErrorStage>,pub can_request_installs:bool}
 // 初始化空闲状态，此时没有更新候选、下载进度或错误。
-impl Default for Snapshot {fn default()->Self{Self{status:"idle".into(),update:None,downloaded:0,total:None,error:None,can_request_installs:false}}}
+impl Default for Snapshot {fn default()->Self{Self{status:"idle".into(),update:None,downloaded:0,total:None,error:None,error_stage:None,can_request_installs:false}}}
 #[derive(Clone,Deserialize)]
 #[serde(rename_all="camelCase")]
 struct Asset { url:String,signature:String,sha256:String,size:u64,min_sdk:u32 }
@@ -140,13 +143,13 @@ impl Engine {
         if let Some(id)=id {if s.candidate.as_ref().map(|c|c.update.id.as_str())!=Some(id){return Err("更新已失效，请重新检查".into());}}
         if status=="verifying" && !s.verified {return Err("请先下载并验证更新".into());}
         if status=="downloading" {s.verified=false;s.snapshot.downloaded=0;}
-        s.busy=true;s.cancellable=status=="downloading";s.cancel.send_replace(false);s.snapshot.status=status.into();s.snapshot.error=None;Ok(s.candidate.clone())
+        s.busy=true;s.cancellable=status=="downloading";s.cancel.send_replace(false);s.snapshot.status=status.into();s.snapshot.error=None;s.snapshot.error_stage=None;Ok(s.candidate.clone())
     }
-    // 释放更新操作的占用，将取消、成功或失败结果写入状态快照。
-    fn finish(&self,result:Result<()>,success:&str)->Snapshot {
+    // 将失败阶段留在原生快照中，供后续状态读取区分检查与下载安装错误。
+    fn finish(&self,result:Result<()>,success:&str,error_stage:ErrorStage)->Snapshot {
         let mut s=self.state.lock().unwrap();s.busy=false;s.cancellable=false;
         let cancelled=*s.cancel.borrow();
-        if cancelled {s.snapshot.status="cancelled".into();s.snapshot.error=None;}else{match result{Ok(())=>{s.snapshot.status=success.into();if success=="ready"{s.verified=true;}},Err(e)=>{s.snapshot.status="error".into();s.snapshot.error=Some(e);}}}
+        if cancelled {s.snapshot.status="cancelled".into();s.snapshot.error=None;}else{match result{Ok(())=>{s.snapshot.status=success.into();if success=="ready"{s.verified=true;}},Err(e)=>{s.snapshot.status="error".into();s.snapshot.error=Some(e);s.snapshot.error_stage=Some(error_stage);}}}
         s.snapshot.clone()
     }
     // 从固定地址获取有大小上限的清单；成功时替换候选并清理旧缓存。
@@ -163,7 +166,7 @@ impl Engine {
             if let Some(old)=old {let _=tokio::fs::remove_file(old.path).await;}
             Ok(())
         }.await;
-        let available=self.state.lock().unwrap().candidate.is_some();Ok(self.finish(result,if available{"available"}else{"idle"}))
+        let available=self.state.lock().unwrap().candidate.is_some();Ok(self.finish(result,if available{"available"}else{"idle"},ErrorStage::Check))
     }
     // 下载指定候选；取消或校验失败时删除缓存，完成后返回最新状态。
     pub async fn download(&self,id:&str)->Result<Snapshot>{
@@ -173,7 +176,7 @@ impl Engine {
         let cancelled={let mut s=self.state.lock().unwrap();s.cancellable=false;let cancelled=*s.cancel.borrow();cancelled};
         let result=if cancelled {Err("更新已取消".into())}else{result};
         if result.is_err(){let _=tokio::fs::remove_file(&c.path).await;}
-        Ok(self.finish(result,"ready"))
+        Ok(self.finish(result,"ready",ErrorStage::Install))
     }
     // 分块写入并上报进度，核对大小、摘要、签名及平台安装包信息。
     async fn transfer(&self,c:&Candidate,cancel:&mut watch::Receiver<bool>)->Result<()> {
@@ -231,7 +234,7 @@ impl Engine {
         let result=tokio::task::spawn_blocking(move||p.install(c.path.to_str().ok_or("更新缓存路径无效")?,c.update.version_code,&c.update.abi)).await.map_err(|_|"无法打开系统安装器".to_owned()).and_then(|r|r);
         let (result,status)=match result {Ok(s) if s=="permission-required"||s=="installer-opened"=>(Ok(()),s),Ok(_)=>(Err("系统安装器响应无效".into()),"error".into()),Err(e)=>(Err(e),"error".into())};
         if result.is_ok(){self.state.lock().unwrap().snapshot.can_request_installs=status=="installer-opened";}
-        Ok(self.finish(result,&status))
+        Ok(self.finish(result,&status,ErrorStage::Install))
     }
     // 只允许取消当前候选仍可中止的下载，并通知下载任务停止。
     pub fn cancel(&self,id:&str)->Result<Snapshot>{let mut s=self.state.lock().unwrap();if s.candidate.as_ref().map(|c|c.update.id.as_str())!=Some(id){return Err("更新已失效，请重新检查".into());}if !s.cancellable || !s.busy{return Err("当前更新不可取消".into());}s.cancel.send_replace(true);s.snapshot.status="cancelled".into();Ok(s.snapshot.clone())}

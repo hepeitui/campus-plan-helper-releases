@@ -15,6 +15,7 @@ export interface AndroidUpdateSnapshot {
   downloaded: number
   total: number | null
   error: string | null
+  errorStage: 'check' | 'install' | null
   canRequestInstalls: boolean
 }
 export interface UpdateDependencies {
@@ -80,7 +81,7 @@ export function createUpdateController(deps: UpdateDependencies = defaults) {
   try { autoCheck = deps.readPreference() !== 'false' } catch { /* WebView 中可能无法使用存储。 */ }
   const state = reactive({ platform: 'browser' as Platform, initialized: false, currentVersion: '', autoCheck,
     status: 'idle' as AndroidUpdateSnapshot['status'] | 'current' | 'installing',
-    version: '', notes: '', error: '', preferenceError: '', downloaded: 0, total: undefined as number | undefined, canRequestInstalls: false })
+    version: '', notes: '', error: '', checkError: '', statusError: '', preferenceError: '', downloaded: 0, total: undefined as number | undefined, canRequestInstalls: false })
   let candidate: Candidate | null = null
   let initialization: Promise<void> | undefined
   let checking: Promise<void> | undefined
@@ -105,7 +106,11 @@ export function createUpdateController(deps: UpdateDependencies = defaults) {
     else if (snapshot.status === 'available' || snapshot.status === 'cancelled' || !updateId) verifiedId = ''
     state.downloaded = snapshot.downloaded
     state.total = snapshot.total && snapshot.total > 0 ? snapshot.total : undefined
-    state.error = snapshot.error ?? ''
+    const error = snapshot.error ?? ''
+    // 状态读取会重放原生检查失败，不能覆盖更新的检查请求异常。
+    if (snapshot.errorStage === 'check') state.checkError ||= error
+    state.error = snapshot.errorStage === 'check' ? '' : error
+    state.statusError = ''
     state.canRequestInstalls = snapshot.canRequestInstalls
     stopPolling()
     if (snapshot.status === 'downloading' || snapshot.status === 'verifying') {
@@ -121,7 +126,7 @@ export function createUpdateController(deps: UpdateDependencies = defaults) {
     // 查询原生状态；失败时停止轮询并显示错误，结束后允许再次刷新。
     refreshing = (async () => {
       try { const snapshot = await deps.androidStatus(); if (token === generation) applyAndroid(snapshot) }
-      catch (error) { if (token === generation && !disposed) { stopPolling(); state.error = t('updates.errors.status', { error: message(error) }) } }
+      catch (error) { if (token === generation && !disposed) { stopPolling(); state.statusError = t('updates.errors.status', { error: message(error) }) } }
     })().finally(() => { refreshing = undefined })
     return refreshing
   }
@@ -136,13 +141,14 @@ export function createUpdateController(deps: UpdateDependencies = defaults) {
     initialization = (async () => {
       if (!deps.native()) { state.initialized = true; return }
       state.platform = 'unsupported'
+      state.checkError = ''
       try {
         state.platform = await deps.platform()
         state.currentVersion = await deps.version()
         if (state.platform === 'android') applyAndroid(await deps.androidStatus())
         state.initialized = true
       } catch (error) {
-        state.status = 'error'; state.error = t('updates.errors.initialize', { error: message(error) })
+        state.status = 'error'; state.checkError = t('updates.errors.initialize', { error: message(error) })
         initialization = undefined
       }
     })()
@@ -157,7 +163,7 @@ export function createUpdateController(deps: UpdateDependencies = defaults) {
     checking = (async () => {
       await initialize()
       if (!state.initialized || (state.platform !== 'windows' && state.platform !== 'android')) return
-      state.status = 'checking'; state.error = ''
+      state.status = 'checking'; state.error = ''; state.checkError = ''
       try {
         if (state.platform === 'android') {
           generation++; stopPolling()
@@ -173,7 +179,7 @@ export function createUpdateController(deps: UpdateDependencies = defaults) {
         state.status = next ? 'available' : 'current'
         if (previous && previous !== next) void previous.close().catch(() => {})
       } catch (error) {
-        state.status = 'error'; state.error = t('updates.errors.check', { error: message(error) })
+        state.status = 'error'; state.checkError = t('updates.errors.check', { error: message(error) })
       }
     })().finally(() => { checking = undefined })
     return checking

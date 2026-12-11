@@ -10,20 +10,19 @@ const state = appUpdates.state
 const installing = computed(() => ['downloading', 'verifying', 'installing'].includes(state.status))
 // 仅在 Android 上显示适用的安装权限和下载取消入口。
 const android = computed(() => state.platform === 'android')
+const installFailed = computed(() => state.status === 'error' && Boolean(state.error))
 // 按平台和更新阶段生成继续、重试或确认安装的按钮文案。
 const action = computed(() => android.value
-  ? ['ready', 'permission-required', 'installer-opened'].includes(state.status) ? t('updates.continue-install') : state.status === 'error' || state.status === 'cancelled' ? t('updates.retry-install') : t('updates.download-install')
-  : state.status === 'error' ? t('updates.retry-exit-install') : t('updates.confirm-exit-install'))
+  ? ['ready', 'permission-required', 'installer-opened'].includes(state.status) ? t('updates.continue-install') : installFailed.value || state.status === 'cancelled' ? t('updates.retry-install') : t('updates.download-install')
+  : installFailed.value ? t('updates.retry-exit-install') : t('updates.confirm-exit-install'))
 // 只在已知总字节数时计算整数下载百分比，并将显示值限制在 100%。
 const percentage = computed(() => state.total ? Math.min(100, Math.floor(state.downloaded / state.total * 100)) : undefined)
 </script>
 <template>
-<section v-if="(state.platform === 'windows' || android) && (state.version || state.error)" class="update-notice" :aria-label="t('updates.title')">
-<template v-if="state.version">
+<section v-if="(state.platform === 'windows' || android) && state.version" class="update-notice" :aria-label="t('updates.title')">
 <strong>{{ t('updates.new-version', { version: state.version }) }}</strong>
 <details><summary>{{ t('updates.release-notes') }}</summary><p class="update-notes">{{ state.notes || t('updates.no-notes') }}</p></details>
 <p>{{ android ? t('updates.android-warning') : t('updates.desktop-warning') }}</p>
-</template>
 <div v-if="installing" role="status">
 <template v-if="state.status === 'downloading'">
 <progress :value="state.total ? state.downloaded : undefined" :max="state.total || undefined" :aria-label="t('updates.download-progress-label')"/>
@@ -38,8 +37,7 @@ const percentage = computed(() => state.total ? Math.min(100, Math.floor(state.d
 <p v-if="state.status === 'cancelled'" role="status">{{ t('updates.cancelled') }}</p>
 <button v-if="android && (state.status === 'downloading' || state.status === 'verifying')" type="button" @click="appUpdates.cancel()">{{ t('updates.cancel-download') }}</button>
 <button v-if="state.status === 'permission-required'" type="button" @click="appUpdates.openInstallSettings()">{{ t('updates.install-settings') }}</button>
-<button v-if="state.version" type="button" :disabled="installing || state.status === 'checking' || (state.status === 'permission-required' && !state.canRequestInstalls)" @click="appUpdates.install()">{{ action }}</button>
-<button v-else type="button" :disabled="state.status === 'checking'" @click="appUpdates.check()">{{ t('updates.recheck') }}</button>
+<button type="button" :disabled="installing || state.status === 'checking' || (state.status === 'permission-required' && !state.canRequestInstalls)" @click="appUpdates.install()">{{ action }}</button>
 <button v-if="android && state.error" type="button" @click="appUpdates.refresh()">{{ t('updates.refresh') }}</button>
 </section>
 </template>

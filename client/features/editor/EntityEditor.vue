@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // 统一编辑任务、日程、课程等实体，并处理冲突合并与单次重复任务状态。
 // 从已有载荷建立表单，校验日期、周次和提醒后经工作区接口保存，不直接操作数据库。
-import { reactive, ref } from 'vue'
+import { onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { DateTime } from 'luxon'
 import type { EntityKind } from '../../shared/domain/contracts'
 import { useWorkspace, type Row } from '../../shared/state/workspace'
@@ -17,6 +17,36 @@ const { t } = useI18n()
 const props = defineProps<{ kind: EntityKind; row?: Row; resolution?: boolean; taskRange?: TaskRange; scheduleRange?: {start?:string|null;end?:string|null;selectedDate?:string|null}; occurrenceKey?: string }>()
 const emit = defineEmits<{ close: [] }>()
 const { rows, save, resolve, busy, error } = useWorkspace()
+const arrangementCreation = !props.row && !props.resolution
+ && (props.kind === 'task' || props.kind === 'schedule' || props.kind === 'observance')
+const phoneViewport = arrangementCreation ? window.matchMedia?.('(max-width: 640px)') : undefined
+// 手机上先聚焦关闭按钮，用户点击输入框后才呼出软键盘。
+const autofocusName = !phoneViewport?.matches
+const backdrop = ref<HTMLElement>()
+const fields = ref<HTMLElement>()
+const viewport = arrangementCreation ? window.visualViewport : undefined
+
+// 软键盘可能只缩小可视视口而不改变布局视口；把底部表单和焦点留在键盘上方。
+function fitCreationSheet() {
+ if (!phoneViewport?.matches || !viewport || !backdrop.value || !fields.value) return
+ backdrop.value.style.setProperty('--editor-viewport-top', `${viewport.offsetTop}px`)
+ backdrop.value.style.setProperty('--editor-viewport-height', `${viewport.height}px`)
+ const active = document.activeElement
+ if (!(active instanceof HTMLElement) || !fields.value.contains(active)) return
+ const visible = fields.value.getBoundingClientRect()
+ const control = active.getBoundingClientRect()
+ if (control.top < visible.top) fields.value.scrollTop += control.top - visible.top
+ else if (control.bottom > visible.bottom) fields.value.scrollTop += Math.min(control.bottom - visible.bottom, control.top - visible.top)
+}
+onMounted(() => {
+ viewport?.addEventListener('resize', fitCreationSheet)
+ viewport?.addEventListener('scroll', fitCreationSheet)
+ fitCreationSheet()
+})
+onBeforeUnmount(() => {
+ viewport?.removeEventListener('resize', fitCreationSheet)
+ viewport?.removeEventListener('scroll', fitCreationSheet)
+})
 // 将实体类型转换为编辑器标题使用的本地化名称。
 const kindLabel = () => t(`entity.kind.${props.kind.replace('_', '-')}`)
 const weekdays = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday']
@@ -108,36 +138,37 @@ async function remove() {
 }
 </script>
 <template>
-<div v-dialog class="dialog-backdrop" @click.self="emit('close')">
-<section class="dialog entity-editor" role="dialog" aria-modal="true" :aria-label="t('entity.editor-label', {kind: kindLabel()})" @keydown.esc="emit('close')">
+<div ref="backdrop" v-dialog class="dialog-backdrop" :class="{'editor-create-backdrop': arrangementCreation}" @click.self="emit('close')">
+<section class="dialog entity-editor" :class="{'editor-create-sheet': arrangementCreation}" role="dialog" aria-modal="true" :aria-label="t('entity.editor-label', {kind: kindLabel()})" @keydown.esc="emit('close')">
 <header>
   <h2>{{ t(resolution ? 'entity.merge-title' : row ? 'entity.edit-title' : 'entity.create-title', {kind: kindLabel()}) }}</h2>
   <button type="button" :aria-label="t('entity.close-editor')" @click="emit('close')">{{ t('common.close') }}</button>
 </header>
 <form @submit.prevent="submit" class="editor-form">
+<div ref="fields" class="editor-fields">
 <p v-if="resolution" class="full muted">{{ t('entity.merge-hint') }}</p>
-<label v-if="'title' in form">{{ t('entity.name') }}<input v-model="form.title" :placeholder="t('entity.name-placeholder')" required autofocus></label>
-<label v-if="'name' in form">{{ t('entity.name') }}<input v-model="form.name" :placeholder="t('entity.name-placeholder')" required autofocus></label>
-<label v-if="kind==='task'">{{ t('entity.status') }}<select v-model="selectedStatus"><option value="todo">{{ t('tasks.status.todo') }}</option><option value="in_progress">{{ t('tasks.status.in-progress') }}</option><option value="done">{{ t('tasks.status.completed') }}</option></select></label>
+<label v-if="'title' in form">{{ t('entity.name') }}<input v-model="form.title" :placeholder="t('entity.name-placeholder')" required :autofocus="autofocusName"></label>
+<label v-if="'name' in form">{{ t('entity.name') }}<input v-model="form.name" :placeholder="t('entity.name-placeholder')" required :autofocus="autofocusName"></label>
+<label v-if="kind==='task'" class="editor-task-status">{{ t('entity.status') }}<select v-model="selectedStatus"><option value="todo">{{ t('tasks.status.todo') }}</option><option value="in_progress">{{ t('tasks.status.in-progress') }}</option><option value="done">{{ t('tasks.status.completed') }}</option></select></label>
 <template v-if="kind==='task'">
   <label>{{ t('entity.optional-deadline') }}<input type="datetime-local" :value="local(form.due)" @input="timestamp('due',$event)"></label>
-  <details class="full editor-more"><summary>{{ t('entity.more-settings') }}</summary><div class="editor-more-fields">
+  <details class="full editor-more"><summary>{{ t('entity.more-settings') }}<small v-if="arrangementCreation && form.date && !form.start && !form.due" class="editor-all-day">{{ t('common.all-day-date', {date: form.date}) }}</small></summary><div class="editor-more-fields">
     <label>{{ t('entity.optional-start') }}<input type="datetime-local" :value="local(form.start)" @input="timestamp('start',$event)"></label>
     <label>{{ t('entity.optional-date') }}<input type="date" v-model="form.date"><small>{{ t('entity.date-hint') }}</small></label>
   </div></details>
 </template>
 <template v-if="kind==='schedule'">
-  <p v-if="scheduleRange?.selectedDate" class="full muted">{{ t('entity.selected-date', {date: scheduleRange.selectedDate}) }}</p>
-  <label>{{ t('entity.start-time') }}<input type="datetime-local" :value="local(form.start)" @input="timestamp('start',$event)" required></label>
-  <label>{{ t('entity.end-time') }}<input type="datetime-local" :value="local(form.end)" @input="timestamp('end',$event)" required></label>
+  <p v-if="scheduleRange?.selectedDate" class="full muted editor-context">{{ t('entity.selected-date', {date: scheduleRange.selectedDate}) }}</p>
+  <label class="editor-schedule-time">{{ t('entity.start-time') }}<input type="datetime-local" :value="local(form.start)" @input="timestamp('start',$event)" required></label>
+  <label class="editor-schedule-time">{{ t('entity.end-time') }}<input type="datetime-local" :value="local(form.end)" @input="timestamp('end',$event)" required></label>
 </template>
 <label v-if="kind==='observance'">{{ t('entity.date') }}<input type="date" v-model="form.date" required><small>{{ t('entity.observance-hint') }}</small></label>
 <p v-if="kind==='task' && activeDueEstimate(form)" class="full muted">{{ dueEstimateDetails(form) }}</p>
 <template v-if="kind==='task'">
   <label class="full editor-check"><input type="checkbox" v-model="repeating"><span>{{ t('entity.repeating-task') }}</span></label>
   <template v-if="repeating">
-    <label>{{ t('entity.repeat-interval') }}<input type="number" min="1" max="1000" required v-model.number="recurrence.interval"></label>
-    <label>{{ t('entity.repeat-unit') }}<select v-model="recurrence.unit"><option value="day">{{ t('common.day') }}</option><option value="week">{{ t('common.week') }}</option><option value="month">{{ t('common.month') }}</option></select></label>
+    <label class="editor-repeat-part">{{ t('entity.repeat-interval') }}<input type="number" min="1" max="1000" required v-model.number="recurrence.interval"></label>
+    <label class="editor-repeat-part">{{ t('entity.repeat-unit') }}<select v-model="recurrence.unit"><option value="day">{{ t('common.day') }}</option><option value="week">{{ t('common.week') }}</option><option value="month">{{ t('common.month') }}</option></select></label>
     <label>{{ t('entity.repeat-until') }}<input type="date" v-model="recurrence.until"></label>
     <p class="full muted">{{ t('entity.repeat-hint') }}</p>
   </template>
@@ -169,7 +200,8 @@ async function remove() {
 <label v-if="kind==='task' || 'location' in form">{{ t('entity.location') }}<input v-model="form.location"></label>
 <label v-if="'notes' in form" class="full">{{ t('entity.notes') }}<textarea v-model="form.notes" rows="3"/></label>
 <label v-if="'reminders' in form" class="full">{{ t(kind==='schedule'?'entity.schedule-reminder-minutes':'entity.reminder-minutes') }}<input v-model="reminder" :placeholder="t('entity.reminder-placeholder')"><small>{{ t('entity.reminder-hint') }}</small></label>
-<p v-if="error || localError" role="alert" class="full error">{{ localError || error }}</p>
+</div>
+<p v-if="error || localError" role="alert" class="full error editor-error">{{ localError || error }}</p>
 <footer class="full"><button v-if="row && !resolution" type="button" class="danger" :disabled="busy" @click="remove">{{ t('common.delete') }}</button><button type="button" @click="emit('close')">{{ t('common.cancel') }}</button><button class="primary" :disabled="busy">{{ t(busy?'common.saving':resolution?'entity.save-resolve':'entity.save-local') }}</button></footer>
 </form>
 </section>
@@ -177,6 +209,12 @@ async function remove() {
 </template>
 
 <style scoped>
+.editor-fields {
+  display: contents;
+}
+.editor-all-day {
+  display: none;
+}
 .editor-more-fields {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -209,5 +247,107 @@ async function remove() {
 @media (max-width: 640px) {
   .editor-more-fields { grid-template-columns: minmax(0, 1fr); }
   .editor-more summary, .entity-editor .editor-check { min-height: var(--height-lg); }
+
+  .editor-create-backdrop {
+    inset: var(--editor-viewport-top, 0px) 0 auto;
+    height: var(--editor-viewport-height, 100dvh);
+    padding: max(var(--space-lg), env(safe-area-inset-top)) 0 0;
+  }
+  .editor-create-sheet {
+    --editor-gutter: var(--space-lg);
+    display: flex;
+    flex-direction: column;
+    max-height: min(84svh, 100%);
+    padding: 0;
+    overflow: hidden;
+    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  }
+  .editor-create-sheet > header,
+  .editor-create-sheet .editor-fields,
+  .editor-create-sheet .editor-error,
+  .editor-create-sheet footer {
+    padding-inline: max(var(--editor-gutter), env(safe-area-inset-left)) max(var(--editor-gutter), env(safe-area-inset-right));
+  }
+  .editor-create-sheet > header {
+    flex: none;
+    margin: 0;
+    padding-block: var(--space-sm);
+    border-bottom: var(--border-width) solid var(--color-border);
+  }
+  .editor-create-sheet > header h2 {
+    margin: 0;
+    line-height: var(--line-height-compact);
+  }
+  .editor-create-sheet > header button {
+    flex: none;
+    padding-inline: var(--space-sm);
+    border-color: transparent;
+  }
+  .editor-create-sheet .editor-form {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    gap: 0;
+  }
+  .editor-create-sheet .editor-fields {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-md);
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+    padding-block: var(--space-md);
+    scroll-padding-block: var(--space-xs);
+  }
+  .editor-create-sheet .editor-fields > :not(.editor-repeat-part) {
+    grid-column: 1 / -1;
+  }
+  .editor-create-sheet .editor-fields :is(input:not([type=checkbox]), select, textarea) {
+    width: 100%;
+    font-size: var(--font-size-section);
+  }
+  .editor-create-sheet .editor-task-status {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: center;
+  }
+  .editor-create-sheet .editor-context {
+    margin: 0;
+  }
+  .editor-create-sheet .editor-more {
+    border-block: var(--border-width) solid var(--color-border);
+  }
+  .editor-create-sheet .editor-more summary {
+    align-content: center;
+  }
+  .editor-create-sheet .editor-more-fields {
+    gap: var(--space-md);
+    padding-block: var(--space-xs) var(--space-md);
+  }
+  .editor-create-sheet .editor-more:not([open]) .editor-all-day {
+    display: inline;
+    margin-inline-start: var(--space-sm);
+    color: var(--color-text-secondary);
+  }
+  .editor-create-sheet .editor-error {
+    flex: none;
+    margin: 0;
+    padding-block: var(--space-sm);
+    max-height: 20dvh;
+    overflow-y: auto;
+    overflow-wrap: anywhere;
+  }
+  .editor-create-sheet footer {
+    display: grid;
+    flex: none;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+    padding-block: var(--space-sm) max(var(--space-sm), env(safe-area-inset-bottom));
+    border-top: var(--border-width) solid var(--color-border);
+  }
+}
+@media (480px <= width <= 640px) {
+  .editor-create-sheet .editor-fields > .editor-schedule-time {
+    grid-column: auto;
+  }
 }
 </style>
