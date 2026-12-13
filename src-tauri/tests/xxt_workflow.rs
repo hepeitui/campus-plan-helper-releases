@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // 学习通工作流回归：以合成来源、内存安全存储和临时目录验证映射、确认保存与会话边界。
 // 覆盖工作区根目录、核心复用、身份保护及来源更新策略，不连接真实账号或用户数据库。
-use campus_planner_lib::{local_store::{Identity,LocalStore},model::{Command,EntityKind,ImportDraft,Workspace},native_storage::{NativeStorage,SecureVault,StorageError},workspace_runtime::WorkspaceRuntime,xxt_client::{XxtRecord,XxtSnapshot},xxt_sync::{XxtSync,map_records_with_reminders}};
+use personal_campus_daily_helper::{local_store::{Identity,LocalStore},model::{Command,EntityKind,ImportDraft,Workspace},native_storage::{NativeStorage,SecureVault,StorageError},workspace_runtime::WorkspaceRuntime,xxt_client::{XxtRecord,XxtSnapshot},xxt_sync::{XxtSync,map_records_with_reminders}};
 use std::{collections::HashMap,path::Path,sync::{Arc,Mutex}};
 use serde_json::{json,Value};
 use uuid::Uuid;
@@ -61,7 +61,7 @@ async fn manual_and_xxt_assignments_and_exams_share_only_the_task_runtime_kind()
     let saved=import(&store,&manual,vec![assignment,exam("exam")],true).await;
     assert_eq!(saved.entities.iter().filter(|entity|entity.kind==EntityKind::Task).count(),3);
     assert!(!saved.entities.iter().any(|entity|entity.kind==EntityKind::Event));
-    let snapshot=campus_planner_lib::sync::snapshot::SyncSnapshot::from_workspace(&saved).unwrap();
+    let snapshot=personal_campus_daily_helper::sync::snapshot::SyncSnapshot::from_workspace(&saved).unwrap();
     assert!(!snapshot.entities().iter().any(|entity|entity.kind==EntityKind::Event));
     let repeated=import(&store,&saved,vec![{
         let mut record=exam("assignment"); record.category="assignments".into(); record
@@ -72,7 +72,7 @@ async fn manual_and_xxt_assignments_and_exams_share_only_the_task_runtime_kind()
 // 验证估算截止时间可保存、校验并升级为明确时间，同时不覆盖用户自行修改的日期和提醒。
 #[tokio::test]
 async fn estimated_deadlines_persist_upgrade_and_preserve_local_dates() {
-    use campus_planner_lib::xxt_client::{DueEstimate,EstimateBasis,EstimatePrecision};
+    use personal_campus_daily_helper::xxt_client::{DueEstimate,EstimateBasis,EstimatePrecision};
     let root=tempfile::tempdir().unwrap(); let workspace=Uuid::new_v4().to_string();
     let store=LocalStore::open(root.path(),&workspace,Identity{device_id:Uuid::new_v4().to_string(),secure_binding:"test-estimates-binding-01234567890123456789".into()}).await.unwrap();
     let empty=store.load_workspace(&workspace).await.unwrap();
@@ -87,7 +87,7 @@ async fn estimated_deadlines_persist_upgrade_and_preserve_local_dates() {
     assert!(store.commit(Command{id:task_id.clone(),kind:EntityKind::Task,deleted:false,payload:Some(stale)},task.revision).await.is_err());
     let loaded=store.load_workspace(&workspace).await.unwrap();
     assert_eq!(loaded.entities.iter().find(|e|e.id==task_id).unwrap().versions[0].payload.as_ref().unwrap()["dueEstimate"],payload["dueEstimate"]);
-    campus_planner_lib::sync::snapshot::SyncSnapshot::from_workspace(&loaded).unwrap();
+    personal_campus_daily_helper::sync::snapshot::SyncSnapshot::from_workspace(&loaded).unwrap();
     let mut unknown=record.clone(); unknown.due=None; unknown.due_estimate=None;
     let retained=import(&store,&loaded,vec![unknown],true).await;
     let retained_task=retained.entities.iter().find(|e|e.id==task_id).unwrap();
@@ -108,7 +108,7 @@ async fn estimated_deadlines_persist_upgrade_and_preserve_local_dates() {
     let day=import(&store,&merged,vec![record],true).await;
     let task=day.entities.iter().find(|e|e.kind==EntityKind::Task&&e.id!=task_id).unwrap(); let payload=task.versions[0].payload.clone().unwrap();
     assert_eq!(payload["date"],"2027-01-01"); assert!(payload["due"].is_null());
-    campus_planner_lib::sync::snapshot::SyncSnapshot::from_workspace(&day).unwrap();
+    personal_campus_daily_helper::sync::snapshot::SyncSnapshot::from_workspace(&day).unwrap();
     for mutate in [
         json!({"value":"2027-01-02","observedAt":"2026-12-30T15:00:37Z","precision":"day","basis":"server","remaining":"剩余2天"}),
         json!({"value":"2027-01-01","observedAt":"invalid","precision":"day","basis":"server","remaining":"剩余2天"}),
@@ -118,7 +118,7 @@ async fn estimated_deadlines_persist_upgrade_and_preserve_local_dates() {
         let mut invalid=payload.clone(); invalid["dueEstimate"]=mutate;
         let mut corrupted=day.clone();
         corrupted.entities.iter_mut().find(|e|e.id==task.id).unwrap().versions[0].payload.as_mut().unwrap()["dueEstimate"]=invalid["dueEstimate"].clone();
-        assert!(campus_planner_lib::sync::snapshot::SyncSnapshot::from_workspace(&corrupted).is_err());
+        assert!(personal_campus_daily_helper::sync::snapshot::SyncSnapshot::from_workspace(&corrupted).is_err());
         assert!(store.commit(Command{id:task.id.clone(),kind:EntityKind::Task,deleted:false,payload:Some(invalid)},task.revision).await.is_err());
     }
     let mut edited=payload.clone(); edited["date"]=json!("2027-01-10"); edited.as_object_mut().unwrap().remove("dueEstimate");
@@ -132,7 +132,7 @@ async fn estimated_deadlines_persist_upgrade_and_preserve_local_dates() {
 // 验证缺少有效时间的作业和考试不会新增或改动任务，但公告和只给日期的记录仍可导入。
 #[tokio::test]
 async fn untimed_assignments_and_exams_are_ignored_without_changing_manual_tasks_or_notices() {
-    use campus_planner_lib::xxt_client::{DueEstimate,EstimateBasis,EstimatePrecision};
+    use personal_campus_daily_helper::xxt_client::{DueEstimate,EstimateBasis,EstimatePrecision};
     let root=tempfile::tempdir().unwrap(); let workspace=Uuid::new_v4().to_string();
     let store=LocalStore::open(root.path(),&workspace,Identity{device_id:Uuid::new_v4().to_string(),secure_binding:"test-untimed-binding-01234567890123456789".into()}).await.unwrap();
     let manual=store.commit(Command{id:"manual".into(),kind:EntityKind::Task,deleted:false,payload:Some(json!({"title":"Manual without dates","status":"todo"}))},0).await.unwrap();

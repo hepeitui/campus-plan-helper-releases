@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // 本地优先存储回归：通过临时数据库验证重启持久化、乐观修订、冻结导入和模式迁移。
 // 覆盖课程关系、任务重复、日程与纪念日校验，失败输入不得修改已保存业务状态。
-use campus_planner_lib::{local_store::{Identity, LocalStore, StoreError}, model::{Command, EntityKind, ImportDraft}};
+use personal_campus_daily_helper::{local_store::{Identity, LocalStore, StoreError}, model::{Command, EntityKind, ImportDraft}};
 use serde_json::json;
 use uuid::Uuid;
 
@@ -83,7 +83,7 @@ async fn schedules_preserve_optional_boundaries_and_reject_invalid_dates_without
 // 验证旧事件的明文包迁移保留载荷和墓碑，并按当前格式重导出。
 #[tokio::test]
 async fn legacy_plaintext_events_restore_as_tasks_with_tombstones() {
-    use campus_planner_lib::{backup::{format,restore},sync::snapshot::SyncSnapshot};
+    use personal_campus_daily_helper::{backup::{format,restore},sync::snapshot::SyncSnapshot};
     let root=tempfile::tempdir().unwrap(); let workspace=Uuid::new_v4().to_string();
     let store=LocalStore::open(root.path(),&workspace,identity()).await.unwrap();
     let device=Uuid::new_v4().to_string();
@@ -135,7 +135,7 @@ async fn sqlite_v3_migration_preserves_conflict_heads_identity_and_history() {
     assert_eq!(migrated.entities[0].kind,EntityKind::Task);
     assert_eq!(migrated.entities[0].revision,8);
     assert_eq!(migrated.entities[0].versions.len(),2);
-    assert!(campus_planner_lib::sync::merge::conflicted(&migrated.entities[0].versions));
+    assert!(personal_campus_daily_helper::sync::merge::conflicted(&migrated.entities[0].versions));
     store.close().await;
     let store=LocalStore::open(root.path(),&workspace,identity).await.unwrap();
     assert_eq!(store.load_workspace(&workspace).await.unwrap(),migrated);
@@ -402,7 +402,7 @@ async fn schema_v7_retires_cloud_state_without_changing_local_workspace() {
     assert_eq!(store.load_workspace(&workspace).await.unwrap(),expected);
     let edited=store.commit(task("local","Next edit"),1).await.unwrap();
     assert_eq!(edited.entities.iter().find(|e|e.id=="local").unwrap().versions[0].version_id,format!("{}:101",identity.device_id));
-    let snapshot=campus_planner_lib::sync::snapshot::SyncSnapshot::from_workspace(&edited).unwrap();
+    let snapshot=personal_campus_daily_helper::sync::snapshot::SyncSnapshot::from_workspace(&edited).unwrap();
     let replaced=store.replace_preview(&snapshot,edited.workspace_revision).await.unwrap();
     assert!(!replaced.settings.xxt_enabled);
 }

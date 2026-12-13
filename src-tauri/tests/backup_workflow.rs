@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // 验证当前工作区及记录包操作能交给要求 Send 的原生执行器调度。
-use campus_planner_lib::local_store::{Identity,LocalStore};
+use personal_campus_daily_helper::local_store::{Identity,LocalStore};
 use uuid::Uuid;
 use std::future::Future;
 // 生成独立的测试设备身份，用于区分原工作区、备份来源和恢复后的新写入者。
@@ -22,7 +22,7 @@ fn recovery_command_futures_satisfy_native_send_executor_contract(){
  // 只接受满足 Send 的 future，让不符合执行器要求的恢复操作无法通过编译。
  fn require_send(_:impl Future+Send){}
  // 把异步调用放进不执行的闭包，只做类型检查而不访问真实工作区。
- let _=|state:&std::sync::Arc<campus_planner_lib::runtime::AppState>|{
+ let _=|state:&std::sync::Arc<personal_campus_daily_helper::runtime::AppState>|{
   require_send(state.switch(""));
   require_send(state.export());
   require_send(state.preview_backup());

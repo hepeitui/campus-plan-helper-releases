@@ -1,18 +1,15 @@
 [package]
-name = "personal_camplus_daily_helper"
-version = "0.1.5"
+name = "personal_campus_daily_helper"
+version = "0.1.6"
 edition = "2021"
 rust-version = "1.90"
 license = "AGPL-3.0-or-later"
-default-run = "campus-planner"
 
 [lib]
-name = "campus_planner_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [[bin]]
-name = "campus-planner"
-path = "src/main.rs"
+name = "personal_campus_daily_helper"
 required-features = ["desktop"]
 
 [features]
@@ -20,7 +17,7 @@ default = ["desktop"]
 desktop = ["dep:tauri", "dep:tauri-build", "dep:tauri-plugin-single-instance", "dep:tauri-plugin-local-platform", "dep:tauri-plugin-dialog", "dep:tauri-plugin-opener", "dep:tauri-plugin-notification", "dep:tauri-plugin-autostart", "dep:tauri-plugin-updater", "dep:winreg", "dep:webview2-com", "dep:windows-core"]
 
 [build-dependencies]
-tauri-build = { version = "2", optional = true, features = [] }
+tauri-build = { version = "2", optional = true }
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
@@ -37,7 +34,7 @@ cbc = { version = "=0.1.2", features = ["alloc", "zeroize"] }
 base64 = "0.22"
 zeroize = "1"
 minisign-verify = "0.3"
-tauri = { version = "2", optional = true, features = [] }
+tauri = { version = "2", optional = true }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream", "cookies", "system-proxy"] }
 regex = "1"
 html-escape = "0.2"

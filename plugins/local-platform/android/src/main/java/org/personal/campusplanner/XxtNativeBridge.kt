@@ -6,7 +6,7 @@ import android.content.Context
 
 /** 桥接仅供原生代码调用，不挂载到任何 WebView。 */
 object XxtNativeBridge {
-    init { System.loadLibrary("campus_planner_lib") }
+    init { System.loadLibrary("personal_campus_daily_helper") }
     // 初始化原生 Android 后台环境，并请求刷新已启用的桌面小组件。
     external fun nativeInitialize(context: Context): String
     // 以工作区、授权和运行标识执行一个后台批次，返回 JSON 批次状态。

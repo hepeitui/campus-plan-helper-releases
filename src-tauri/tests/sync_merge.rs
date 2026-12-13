@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // 本地因果版本回归：验证覆盖后仍保留并发头，并要求用户明确解决真正的内容冲突。
 // 验证墓碑、计数高水位和替换失败的原子性。
-use campus_planner_lib::{local_store::{Identity,LocalStore,StoreError},model::{Command,EntityKind,Version},sync::snapshot::SyncSnapshot};
+use personal_campus_daily_helper::{local_store::{Identity,LocalStore,StoreError},model::{Command,EntityKind,Version},sync::snapshot::SyncSnapshot};
 use serde_json::json;
 use uuid::Uuid;
 // 按设备计数构造一个并发版本；没有标题时表示删除标记。

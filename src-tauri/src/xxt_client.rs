@@ -1,5 +1,5 @@
 // 学习通只读采集客户端：在明确的 HTTPS 路由范围内读取课程、作业、考试和通知列表。
-// 校验重定向、响应边界与完整分页；不访问作答详情、提交操作或自动跟随业务操作链接。
+// 作业仅按列表筛选后读取作答时间；考试只读列表，不执行脚本或提交操作。
 //! Read-only contracts adapted from DanMo661/xuexitong-cli (MIT).
 //! Source: https://github.com/DanMo661/xuexitong-cli/blob/main/xuexitong_mcp/client.py
 //! Attribution/license: licenses/xuexitong-cli-MIT.txt. 这些都是不保证稳定的内部接口。
@@ -10,9 +10,12 @@ use serde_json::Value;
 use tokio::{sync::Mutex, time::{Instant, sleep, timeout}};
 use url::Url;
 
+mod work_time;
+
 const BASE: &str = "https://i.chaoxing.com/base";
 const LIMIT: usize = 4 * 1024 * 1024;
-const HOSTS: &[&str] = &["i.chaoxing.com", "mooc2-ans.chaoxing.com", "mooc1.chaoxing.com", "mooc1-1.chaoxing.com", "notice.chaoxing.com"];
+const COOKIE_HOSTS: &[&str] = &["i.chaoxing.com", "mooc2-ans.chaoxing.com", "mooc1.chaoxing.com", "mooc1-1.chaoxing.com", "notice.chaoxing.com"];
+const WORK_HOSTS: &[&str] = &["mooc1.chaoxing.com", "mooc1-1.chaoxing.com", "mooc2-ans.chaoxing.com"];
 /// 对原生端的每个读取地址，分别向浏览器查询适用的 Cookie。
 pub const COOKIE_CAPTURE_URLS: &[&str] = &[
     BASE,
@@ -20,6 +23,10 @@ pub const COOKIE_CAPTURE_URLS: &[&str] = &[
     "https://mooc2-ans.chaoxing.com/mooc2-ans/mycourse/stu",
     "https://mooc1.chaoxing.com/visit/stucoursemiddle",
     "https://mooc1.chaoxing.com/mooc2/work/list",
+    "https://mooc1.chaoxing.com/mooc2/work/task",
+    "https://mooc1.chaoxing.com/mooc2/work/dowork",
+    "https://mooc1.chaoxing.com/mooc-ans/mooc2/work/task",
+    "https://mooc1.chaoxing.com/mooc-ans/mooc2/work/dowork",
     "https://notice.chaoxing.com/pc/notice/getNoticeList",
     "https://mooc1.chaoxing.com/exam-ans/exam/test/examcode/examlist",
 ];
@@ -142,17 +149,56 @@ fn plain(text: &str) -> String {
     }
     result
 }
-// 仅允许精确匹配的只读 HTTPS 主机与路径，并拒绝非标准端口和嵌入式凭据。
-fn allowed(url: &Url) -> bool {
-    let endpoint = matches!((url.host_str(), url.path()),
-        (Some("i.chaoxing.com"), "/base") |
-        (Some("mooc2-ans.chaoxing.com"), "/mooc2-ans/visit/courselistdata") |
-        (Some("mooc2-ans.chaoxing.com"), "/mooc2-ans/mycourse/stu") |
-        (Some("mooc1.chaoxing.com"), "/exam-ans/exam/test/examcode/examlist") |
-        (Some("mooc1.chaoxing.com"), "/visit/stucoursemiddle" | "/mooc2/work/list") |
-        (Some("notice.chaoxing.com"), "/pc/notice/getNoticeList"));
-    endpoint && url.scheme() == "https" && url.port_or_known_default() == Some(443) && url.username().is_empty() && url.password().is_none()
+// 仅匹配解析后的完整域名或子域名，不用 URL 字符串或任意后缀判断来源。
+fn chaoxing_https(url: &Url) -> bool {
+    url.scheme() == "https" && url.port_or_known_default() == Some(443)
+        && url.username().is_empty() && url.password().is_none()
+        && url.domain().is_some_and(|host| host == "chaoxing.com"
+            || (host.ends_with(".chaoxing.com") && !host.split('.').any(str::is_empty)))
 }
+
+// 账号身份只从固定来源核验；业务节点可变，但可请求的只读路径不变。
+fn allowed(url: &Url) -> bool {
+    chaoxing_https(url) && match url.path() {
+        "/base" => url.host_str() == Some("i.chaoxing.com"),
+        "/mooc2-ans/visit/courselistdata" | "/mooc2-ans/mycourse/stu"
+        | "/exam-ans/exam/test/examcode/examlist" | "/visit/stucoursemiddle"
+        | "/mooc2/work/list" | "/pc/notice/getNoticeList" => true,
+        _ => false,
+    }
+}
+// 作业入口不加入通用白名单。只有从本条列表记录发起的 GET 才能进入对应作答页。
+#[derive(Clone, Copy)]
+enum ReadScope<'a> {
+    List,
+    TimedList,
+    Work { id: &'a str, course: &'a str, class: &'a str },
+}
+
+impl ReadScope<'_> {
+    fn permits(self, url: &Url, hop: usize, post: bool) -> bool {
+        let Self::Work { id, course, class } = self else { return allowed(url); };
+        if post || !chaoxing_https(url) || !url.host_str().is_some_and(|host| WORK_HOSTS.contains(&host)) {
+            return false;
+        }
+        let path = url.path().strip_prefix("/mooc-ans").unwrap_or(url.path());
+        if !matches!((hop, path), (0, "/mooc2/work/task") | (1, "/mooc2/work/dowork")) {
+            return false;
+        }
+        let mut found = false;
+        for (key, value) in url.query_pairs() {
+            match key.as_ref() {
+                "workId" | "workid" if found || value != id => return false,
+                "workId" | "workid" => found = true,
+                "courseId" | "courseid" if value != course => return false,
+                "classId" | "classid" | "clazzid" if value != class => return false,
+                _ => {}
+            }
+        }
+        found
+    }
+}
+
 // 解析地址并校验只读访问范围，进入请求流程前就拒绝无效链接。
 fn checked_url(raw: &str) -> Result<Url, String> { let u = Url::parse(raw).map_err(|_| "学习通链接格式已变化".to_string())?; if !allowed(&u) { return Err("学习通返回了不允许访问的链接".into()); } Ok(u) }
 // 只修正已受信任的 HTTPS 响应中指向同一端点的协议降级。
@@ -214,13 +260,35 @@ fn cookie_jar(cookies: Vec<XxtCookie>) -> Result<Arc<reqwest::cookie::Jar>, Stri
         // `domain` 是向浏览器查询时指定的确切目标源，不是浏览器 Cookie 的
         // Domain 属性。不得扩大仅限原主机的浏览器 Cookie 的发送范围。
         let domain = c.domain.as_str();
-        if !HOSTS.contains(&domain) { return Err("登录 Cookie 来源域无效".into()); }
+        if !COOKIE_HOSTS.contains(&domain) { return Err("登录 Cookie 来源域无效".into()); }
         if c.name.is_empty() || c.name.chars().any(|x| x.is_control() || "=;, ".contains(x)) || c.value.chars().any(|x| x.is_control() || ";".contains(x)) || !c.path.starts_with('/') || c.path.contains([';', '\r', '\n']) { return Err("登录 Cookie 格式无效".into()); }
         let origin = Url::parse(&format!("https://{domain}/")).map_err(|_| "登录 Cookie 域无效")?;
         jar.add_cookie_str(&format!("{}={}; Path={}; {}", c.name, c.value, c.path, if c.secure {"Secure"} else {""}), &origin);
     }
     Ok(jar)
 }
+// 新业务节点不参与会话，即使服务端设置了 Domain=chaoxing.com 的共享 Cookie。
+struct SessionCookies(Arc<reqwest::cookie::Jar>);
+
+impl reqwest::cookie::CookieStore for SessionCookies {
+    fn cookies(&self, url: &Url) -> Option<reqwest::header::HeaderValue> {
+        if !COOKIE_HOSTS.contains(&url.host_str()?) { return None; }
+        self.0.cookies(url)
+    }
+
+    fn set_cookies(&self, headers: &mut dyn Iterator<Item = &reqwest::header::HeaderValue>, url: &Url) {
+        if url.host_str().is_some_and(|host| COOKIE_HOSTS.contains(&host)) {
+            self.0.set_cookies(headers, url);
+        }
+    }
+}
+
+fn read_transport(jar: &Arc<reqwest::cookie::Jar>) -> reqwest::ClientBuilder {
+    reqwest::Client::builder().cookie_provider(Arc::new(SessionCookies(jar.clone())))
+        .redirect(reqwest::redirect::Policy::none()).timeout(Duration::from_secs(20))
+        .user_agent("Mozilla/5.0 CampusPlanner/0.1 read-only")
+}
+
 impl XxtClient {
     // 从采集到的会话 Cookie 创建学习通只读客户端。
     pub fn new(cookies: Vec<XxtCookie>) -> Result<Self, String> {
@@ -228,7 +296,7 @@ impl XxtClient {
     }
     // 用既有会话创建带请求超时的客户端，重定向留给只读校验流程处理。
     pub(crate) fn from_jar(jar: Arc<reqwest::cookie::Jar>) -> Result<Self, String> {
-        let client = reqwest::Client::builder().cookie_provider(jar.clone()).redirect(reqwest::redirect::Policy::none()).timeout(Duration::from_secs(20)).user_agent("Mozilla/5.0 CampusPlanner/0.1 read-only").build().map_err(|_| "无法创建学习通连接")?;
+        let client = read_transport(&jar).build().map_err(|_| "无法创建学习通连接")?;
         Ok(Self { client, jar, last_request: Mutex::new(None), round: Mutex::new(()), diagnostics: None, #[cfg(test)] transport:None, #[cfg(test)] transport_time:None, #[cfg(test)] fresh_transport: None })
     }
     // 按允许的读取地址收集适用的会话 Cookie，保留对应的主机和路径范围以便恢复。
@@ -260,15 +328,15 @@ impl XxtClient {
         if let Some(log) = &self.diagnostics { log.event(id, hop, method, kind, reason, source, target, status); }
     }
     // 执行只读请求并仅返回校验通过的正文，不收集时间基准。
-    async fn request(&self, url: Url, form: Option<&[(&str, &str)]>) -> Result<String, String> { self.request_response(url, form, false).await.map(|(body,_)|body) }
+    async fn request(&self, url: Url, form: Option<&[(&str, &str)]>) -> Result<String, String> { self.request_response(url, form, ReadScope::List).await.map(|(body,_)|body) }
     // 限制请求耗时并记录结果；仅允许正文部分收到的合规 GET 通过新连接重试一次。
-    async fn request_response(&self, url: Url, form: Option<&[(&str, &str)]>, timed: bool) -> Result<(String, Option<ResponseTime>), String> {
+    async fn request_response(&self, url: Url, form: Option<&[(&str, &str)]>, scope: ReadScope<'_>) -> Result<(String, Option<ResponseTime>), String> {
         #[cfg(test)]
         if let Some(transport) = &self.transport {
-            if !allowed(&url) { return Err("测试transport拒绝非只读地址".into()); }
+            if !scope.permits(&url, 0, form.is_some()) { return Err("测试transport拒绝非只读地址".into()); }
             let (path,body) = transport.lock().await.pop_front().ok_or("测试transport未配置响应")?;
             if path != url.path() { return Err("测试transport请求顺序不符".into()); }
-            check_body(&body)?; let time = if timed { let (date,received)=self.transport_time.as_ref().ok_or("测试transport未配置时间")?; Some(response_time(date.as_deref(),||*received)) } else { None }; return Ok((body,time));
+            check_body(&body)?; let time = if matches!(scope, ReadScope::TimedList) { let (date,received)=self.transport_time.as_ref().ok_or("测试transport未配置时间")?; Some(response_time(date.as_deref(),||*received)) } else { None }; return Ok((body,time));
         }
         let mut fresh = None;
         for attempt in 0..2 {
@@ -277,7 +345,7 @@ impl XxtClient {
             let mut current = url.clone();
             let mut retry = RetryClass::Never;
             let transport = fresh.as_ref().unwrap_or(&self.client);
-            let result = match timeout(Duration::from_secs(20), self.request_inner(transport, &mut current, form, id, &mut hop, timed, &mut retry)).await {
+            let result = match timeout(Duration::from_secs(20), self.request_inner(transport, &mut current, form, id, &mut hop, scope, &mut retry)).await {
                 Ok(result) => result,
                 Err(_) => { self.diagnostic(id, hop, if hop == 0 && form.is_some() { "POST" } else { "GET" }, "timeout", "request_deadline", Some(&current), None, None); Err("学习通请求失败或超时".to_string()) }
             };
@@ -299,16 +367,16 @@ impl XxtClient {
     }
     // 用同一份会话创建独立的连接池，供符合条件的重试使用。
     fn fresh_client(&self) -> Result<reqwest::Client, reqwest::Error> {
-        reqwest::Client::builder().cookie_provider(self.jar.clone()).redirect(reqwest::redirect::Policy::none())
-            .timeout(Duration::from_secs(20)).user_agent("Mozilla/5.0 CampusPlanner/0.1 read-only").build()
+        read_transport(&self.jar).build()
     }
     // 逐跳校验并限速发送请求，只有完整且通过检查的正文才交给解析流程。
-    async fn request_inner(&self, transport: &reqwest::Client, url: &mut Url, form: Option<&[(&str, &str)]>, id: u64, current_hop: &mut usize, timed: bool, retry: &mut RetryClass) -> Result<(String, Option<ResponseTime>), String> {
+    async fn request_inner(&self, transport: &reqwest::Client, url: &mut Url, form: Option<&[(&str, &str)]>, id: u64, current_hop: &mut usize, scope: ReadScope<'_>, retry: &mut RetryClass) -> Result<(String, Option<ResponseTime>), String> {
+        let identity_request = url.path() == "/base";
         for hop in 0..=5 {
             *current_hop = hop;
             *retry = RetryClass::Never;
             let method = if hop == 0 && form.is_some() { "POST" } else { "GET" };
-            let permitted = allowed(url);
+            let permitted = scope.permits(url, hop, form.is_some()) && (!identity_request || url.path() == "/base");
             if !permitted { self.diagnostic(id, hop, method, "allowlist_rejected", "unauthorized_url", Some(url), None, None); return Err("学习通重定向到非授权地址，已停止读取".into()); }
             let mut last = self.last_request.lock().await;
             if let Some(at) = *last { sleep(Duration::from_secs(1).saturating_sub(at.elapsed())).await; }
@@ -330,7 +398,7 @@ impl XxtClient {
                     self.diagnostic(id, hop, method, "redirect_upgrade", "same_endpoint_https", Some(&target), Some(&upgraded), Some(status));
                     upgraded
                 } else { target };
-                if target.scheme() == "https" && target.host_str() == Some("passport2.chaoxing.com") && target.path() == "/login" && target.port_or_known_default() == Some(443) && target.username().is_empty() && target.password().is_none() {
+                if chaoxing_https(&target) && target.host_str() == Some("passport2.chaoxing.com") && target.path() == "/login" {
                     return Err("XXT_AUTH_REQUIRED: 学习通会话已过期，请更新本机登录凭据".into());
                 }
                 *url = target;
@@ -346,7 +414,7 @@ impl XxtClient {
                 });
             }
             if response.content_length().is_some_and(|n| n > LIMIT as u64) { return Err("学习通响应超过安全上限".into()); }
-            let response_time = timed.then(|| response_time(response.headers().get(reqwest::header::DATE).and_then(|value|value.to_str().ok()), chrono::Utc::now));
+            let response_time = matches!(scope, ReadScope::TimedList).then(|| response_time(response.headers().get(reqwest::header::DATE).and_then(|value|value.to_str().ok()), chrono::Utc::now));
             let mut observation = BodyObservation { log: self.diagnostics.as_deref(), id, hop, method, url, status, started, metrics: crate::xxt_diagnostics::BodyMetrics {
                 version: match response.version() { reqwest::Version::HTTP_10 => "http10", reqwest::Version::HTTP_11 => "http11", reqwest::Version::HTTP_2 => "http2", reqwest::Version::HTTP_3 => "http3", _ => "other" },
                 framing: if response.headers().contains_key(reqwest::header::TRANSFER_ENCODING) { "transfer_encoding" } else if response.content_length().is_some() { "content_length" } else { "unspecified" },
@@ -359,7 +427,7 @@ impl XxtClient {
                 "读取学习通响应失败"
             })? {
                 observation.metrics.received_bytes += chunk.len();
-                if status == 200 && form.is_none() && !chunk.is_empty() { *retry = RetryClass::PartialGetBody; }
+                if status == 200 && form.is_none() && !matches!(scope, ReadScope::Work { .. }) && !chunk.is_empty() { *retry = RetryClass::PartialGetBody; }
                 let now = started.elapsed().as_millis();
                 observation.metrics.max_idle_ms = observation.metrics.max_idle_ms.max(now.saturating_sub(observation.metrics.last_progress_ms));
                 observation.metrics.last_progress_ms = now;
@@ -368,6 +436,8 @@ impl XxtClient {
                 bytes.extend_from_slice(&chunk);
                 // 识别到拒绝访问的提示时，可以在传输完成前停止读取；
                 // 不完整的文档绝不能作为读取成功的依据。
+                // 作业正文可能很大且不重试；仅在完整接收后检查一次。
+                if matches!(scope, ReadScope::Work { .. }) { continue; }
                 if let Ok(partial) = std::str::from_utf8(&bytes) {
                     if let Err(error) = check_body(partial) {
                         *retry = RetryClass::Never;
@@ -391,7 +461,7 @@ impl XxtClient {
     // 校验地址，再附加查询参数并读取正文。
     async fn get(&self, raw: &str, params: &[(&str, &str)]) -> Result<String, String> { let mut url = checked_url(raw)?; url.query_pairs_mut().extend_pairs(params.iter().copied()); self.request(url, None).await }
     // 读取附带查询参数的页面，同时保留估算截止时间所需的响应时间基准。
-    async fn get_timed(&self, raw: &str, params: &[(&str, &str)]) -> Result<(String, Option<ResponseTime>), String> { let mut url = checked_url(raw)?; url.query_pairs_mut().extend_pairs(params.iter().copied()); self.request_response(url, None, true).await }
+    async fn get_timed(&self, raw: &str, params: &[(&str, &str)]) -> Result<(String, Option<ResponseTime>), String> { let mut url = checked_url(raw)?; url.query_pairs_mut().extend_pairs(params.iter().copied()); self.request_response(url, None, ReadScope::TimedList).await }
     // 串行读取账号主页，从服务端的用户编号和名称确认当前会话身份。
     pub async fn authenticate(&self) -> Result<(String, String), String> {
         let _round = self.round.lock().await;
@@ -450,7 +520,7 @@ impl XxtClient {
                     if cursor.course_index >= cursor.courses.len() { cursor.stage = 2; continue; }
                     if let Some(observer)=observer {observer.stage("assignments");}
                     let (cid,clazz,cpi,name) = cursor.courses[cursor.course_index].clone();
-                    // 每次恢复读取时，每门课程只刷新一次令牌；读取列表元数据无需请求任务详情。
+                    // 每次恢复重新读取列表和临时链接，检查点只保留作业编号与已解析的记录。
                     if until.saturating_duration_since(Instant::now()) < Duration::from_secs(42) { return Ok(XxtBatch::Pending(cursor, Vec::new())); }
                     let course = fetch!(self.get("https://mooc1.chaoxing.com/visit/stucoursemiddle", &[("courseid",&cid),("clazzid",&clazz),("cpi",&cpi),("ismooc2","1"),("v","2")]).await);
                     let work = hidden(&course,"workEnc").filter(|s| !s.is_empty()).ok_or("作业：缺少 workEnc")?;
@@ -464,9 +534,26 @@ impl XxtClient {
                     for item in items.iter().take(cursor.work_index) {
                         if !cursor.seen.contains(&format!("assignments:{cid}:{clazz}:{}",item.id)) { return Err("作业读取检查点缺少已读取记录".into()); }
                     }
-                    for item in items.into_iter().skip(cursor.work_index) {
-                        let mut due = deadline(&item.time);
-                        let due_estimate = if due.is_none() { response_time.as_ref().and_then(|time|estimate_remaining(&item.time,time)) } else { None };
+                    let time = response_time.as_ref().ok_or("作业：缺少列表读取时间")?;
+                    // 先按整门课程的列表圈定范围，再依次读取；不把临时链接放进快照。
+                    let pending: Vec<_> = items.into_iter().skip(cursor.work_index)
+                        .map(|item| item.plan(time)).collect();
+                    for WorkPlan { item, mut start, mut due, mut due_estimate, load } in pending {
+                        if load {
+                            if until.saturating_duration_since(Instant::now()) < Duration::from_secs(21) {
+                                return Ok(XxtBatch::Pending(cursor, Vec::new()));
+                            }
+                            let scope = ReadScope::Work { id: &item.id, course: &cid, class: &clazz };
+                            let (html, _) = fetch!(self.request_response(item.link, None, scope).await);
+                            if hidden(&html, "workId").is_some_and(|id| id != item.id) {
+                                return Err("作业页面与列表编号不一致，已停止读取".into());
+                            }
+                            if let Some((from, to)) = work_time::page_range(&html, time.observed, due.as_deref()) {
+                                start = Some(from);
+                                due = Some(to);
+                                due_estimate = None;
+                            }
+                        }
                         let date = due_estimate.as_ref().filter(|estimate|estimate.precision==EstimatePrecision::Day).map(|estimate|estimate.value.clone());
                         if let Some(estimate) = &due_estimate { if date.is_none() { due = Some(estimate.value.clone()); } }
                         let mut notes = format!("课程：{name}\n状态：{}", item.status);
@@ -475,7 +562,7 @@ impl XxtClient {
                         else { notes.push_str("\n截止未知：只读列表未提供可确认的完整日期"); }
                         if !item.time.is_empty() { notes.push_str("\n时间（读取时平台原文）："); notes.push_str(&item.time); }
                         let source_completed = submission_status(&item.status);
-                        cursor.push(XxtRecord { id:format!("{cid}:{clazz}:{}",item.id),title:item.title,notes,due,date,due_estimate,start:None,category:"assignments".into(),url:BASE.into(),completed:source_completed==Some(true),source_completed,source_closed:false })?;
+                        cursor.push(XxtRecord { id:format!("{cid}:{clazz}:{}",item.id),title:item.title,notes,due,date,due_estimate,start,category:"assignments".into(),url:BASE.into(),completed:source_completed==Some(true),source_completed,source_closed:false })?;
                         cursor.work_index += 1;
                         if let Some(observer)=observer {observer.update(|s|s.assignments_read+=1);}
                     }
@@ -529,21 +616,43 @@ fn parse_courses(body: &str) -> Result<Vec<(String,String,String,String)>,String
     if courses.is_empty() && !(body.contains("暂无课程") || body.contains("没有课程")) { return Err("课程列表布局未知，不能认定为空".into()); }
     Ok(courses)
 }
-struct WorkItem { id: String, title: String, status: String, time: String }
-// 任务 URL 只是列表中用于标识任务的数据，绝不是允许访问的网络端点。
+struct WorkItem { id: String, title: String, status: String, time: String, link: Url }
+
+struct WorkPlan {
+    item: WorkItem,
+    start: Option<String>,
+    due: Option<String>,
+    due_estimate: Option<DueEstimate>,
+    load: bool,
+}
+
+impl WorkItem {
+    fn plan(self, time: &ResponseTime) -> WorkPlan {
+        let (start, due) = match work_time::list_range(&self.time) {
+            Some((from, to)) => (Some(from), Some(to)),
+            None => (None, deadline(&self.time)),
+        };
+        let due_estimate = if due.is_none() { estimate_remaining(&self.time, time) } else { None };
+        let open = due.as_deref().and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
+            .is_some_and(|end| end > time.observed)
+            || due_estimate.as_ref().is_some_and(|e| e.remaining.bytes().any(|b| matches!(b, b'1'..=b'9')));
+        let load = start.is_none() && open && !self.time.contains("已截止")
+            && submission_status(&self.status) == Some(false) && !self.status.contains("截止")
+            && self.link.host_str().is_some_and(|host| WORK_HOSTS.contains(&host));
+        WorkPlan { item: self, start, due, due_estimate, load }
+    }
+}
+
 // 校验列表里的作业索引链接，并从中提取唯一且非空的作业编号。
-fn work_identity(raw: &str) -> Result<String, String> {
+fn work_identity(raw: &str) -> Result<(String, Url), String> {
     let url = Url::parse(raw).map_err(|_| "作业链接格式无效")?;
-    if !matches!(url.host_str(), Some("mooc1.chaoxing.com" | "mooc1-1.chaoxing.com" | "mooc2-ans.chaoxing.com"))
-        || !matches!(url.path(), "/mooc-ans/mooc2/work/task" | "/mooc2/work/task")
-        || url.scheme() != "https" || url.port_or_known_default() != Some(443)
-        || !url.username().is_empty() || url.password().is_some() {
+    if !chaoxing_https(&url) || !matches!(url.path(), "/mooc-ans/mooc2/work/task" | "/mooc2/work/task") {
         return Err("作业索引链接非可信只读列表数据".into());
     }
     let mut ids = url.query_pairs().filter(|(key, _)| key == "workId" || key == "workid");
     let id = ids.next().map(|(_, value)| value.into_owned()).filter(|id| !id.trim().is_empty()).ok_or("作业链接缺少稳定 workId")?;
     if ids.next().is_some() { return Err("作业链接稳定 workId 不唯一".into()); }
-    Ok(id)
+    Ok((id, url))
 }
 // 从作业列表提取稳定标识、标题、状态和时间原文，校验条目与总数是否完整。
 fn parse_work(body: &str) -> Result<Vec<WorkItem>,String> {
@@ -556,8 +665,12 @@ fn parse_work(body: &str) -> Result<Vec<WorkItem>,String> {
     for element in document.select(&CLICK).filter(|element| element.value().attr("onclick").is_some_and(|value| value.contains("goTask"))) {
         if element.value().name() != "li" || !re!(r"^\s*goTask\s*\(\s*this\s*\)\s*;?\s*$").is_match(element.value().attr("onclick").unwrap()) { return Err("作业列表未完整解析".into()); }
         let raw = element.value().attr("data").ok_or("作业列表缺少索引链接")?;
-        let link = percent_encoding::percent_decode_str(raw).decode_utf8().map_err(|_| "作业链接编码无效")?;
-        let id = work_identity(&link)?;
+        let (id, link) = if raw.starts_with("https://") {
+            work_identity(raw)?
+        } else {
+            let decoded = percent_encoding::percent_decode_str(raw).decode_utf8().map_err(|_| "作业链接编码无效")?;
+            work_identity(&decoded)?
+        };
         if !seen.insert(id.clone()) { return Err("作业索引稳定ID重复".into()); }
         // 读取当前作业中指定字段的唯一非空文本。
         let field = |selector: &scraper::Selector| -> Result<String, String> {
@@ -570,7 +683,7 @@ fn parse_work(body: &str) -> Result<Vec<WorkItem>,String> {
         let mut times = element.select(&TIME);
         let time = times.next().map(|value| value.text().collect::<String>().trim().to_owned()).unwrap_or_default();
         if times.next().is_some() { return Err("作业列表时间字段重复".into()); }
-        items.push(WorkItem { id, title, status, time });
+        items.push(WorkItem { id, title, status, time, link });
         if items.len()>200 { return Err("单课作业超过 200 安全上限".into()); }
     }
     let total = re!(r"<span>(\d+)/(\d+)</span>\s*</div>\s*</div>").captures(body).and_then(|c| c[2].parse::<usize>().ok());
@@ -662,7 +775,7 @@ mod tests {
             let mut url = checked_url(BASE).unwrap();
             let mut hop = 0;
             let mut retry = RetryClass::Never;
-            let read = client.request_inner(&client.client, &mut url, None, 1, &mut hop, false, &mut retry);
+            let read = client.request_inner(&client.client, &mut url, None, 1, &mut hop, ReadScope::List, &mut retry);
             if outcome == "budget" {
                 assert!(timeout(Duration::from_millis(200), read).await.is_err());
             } else {
@@ -690,7 +803,7 @@ mod tests {
     #[tokio::test]
     async fn fresh_connection_retry_is_partial_get_only_and_once() {
         use std::{io::{Read, Write}, net::TcpListener, thread};
-        for case in ["recover", "twice", "post", "empty", "headers", "created", "status", "challenge", "partial_challenge", "encoding", "oversize", "redirect"] {
+        for case in ["recover", "twice", "post", "empty", "headers", "created", "status", "challenge", "partial_challenge", "encoding", "oversize", "redirect", "identity_redirect"] {
             let generated = rcgen::generate_simple_self_signed(vec!["i.chaoxing.com".into()]).unwrap();
             let certificate = reqwest::Certificate::from_der(generated.cert.der().as_ref()).unwrap();
             let key = rustls::pki_types::PrivatePkcs8KeyDer::from(generated.key_pair.serialize_der());
@@ -718,6 +831,7 @@ mod tests {
                         "encoding" => b"HTTP/1.1 200 OK\r\nContent-Length: 1\r\nConnection: close\r\n\r\n\xff",
                         "oversize" => b"HTTP/1.1 200 OK\r\nContent-Length: 4194305\r\nConnection: close\r\n\r\npartial",
                         "redirect" => b"HTTP/1.1 302 Found\r\nLocation: https://evil.test/base\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                        "identity_redirect" => b"HTTP/1.1 302 Found\r\nLocation: /mooc2/work/list\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
                         "recover" if attempt == 1 => b"HTTP/1.1 200 OK\r\nContent-Length: 16\r\nConnection: close\r\n\r\nvar uid = '123';",
                         _ => b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\nConnection: close\r\n\r\nvar uid = '123';",
                     };
@@ -748,11 +862,29 @@ mod tests {
     }
     // 验证只读允许列表拒绝不合规的协议、主机、端口、凭据和作答详情地址。
     #[test] fn exact_https_allowlist() { for u in ["http://mooc1.chaoxing.com/work/task", "https://mooc1.chaoxing.com.evil.test/", "https://evil.test/", "https://user@mooc1.chaoxing.com/", "https://mooc1.chaoxing.com:444/", "https://mooc1.chaoxing.com/mooc-ans/mooc2/work/task?workId=1", "https://mooc1.chaoxing.com/mooc-ans/mooc2/work/dowork?workId=1"] { assert!(checked_url(u).is_err()); } }
-    // 验证课程入口可以带查询参数，但不允许相似路径或不同来源。
+    #[test]
+    fn business_nodes_do_not_inherit_identity_or_action_access() {
+        for host in ["chaoxing.com", "mooc1-2.chaoxing.com", "A.B.Chaoxing.COM"] {
+            let origin = format!("https://{host}");
+            assert!(checked_url(&format!("{origin}/mooc2/work/list")).is_ok());
+            let task = format!("{origin}/mooc2/work/task?workId=42");
+            assert_eq!(work_identity(&task).unwrap().0, "42");
+            assert!(checked_url(&task).is_err());
+            for path in ["/base", "/login", "/fanyalogin", "/work/submit"] {
+                assert!(checked_url(&format!("{origin}{path}")).is_err());
+            }
+        }
+        for host in ["fakechaoxing.com", "chaoxing.com.example.org", ".chaoxing.com", "a..chaoxing.com", "user@node.chaoxing.com", "node.chaoxing.com:444"] {
+            assert!(checked_url(&format!("https://{host}/mooc2/work/list")).is_err(), "{host}");
+            assert!(work_identity(&format!("https://{host}/mooc2/work/task?workId=42")).is_err(), "{host}");
+        }
+    }
+    // 课程入口允许跨业务节点和查询参数，但路径必须精确匹配。
     #[test]
     fn course_landing_is_exact() {
         let landing = "https://mooc2-ans.chaoxing.com/mooc2-ans/mycourse/stu";
         assert!(checked_url(landing).is_ok());
+        assert!(checked_url("https://mooc1.chaoxing.com/mooc2-ans/mycourse/stu").is_ok());
         assert!(checked_url(&format!("{landing}?courseid=1&enc=private")).is_ok());
         for url in [
             "https://mooc2-ans.chaoxing.com/mooc2-ans/mycourse/stuattack",
@@ -760,7 +892,7 @@ mod tests {
             "https://mooc2-ans.chaoxing.com/mooc2-ans/mycourse/stu/answer",
             "https://mooc2-ans.chaoxing.com/login",
             "https://mooc2-ans.chaoxing.com/antispiderShowVerify.ac",
-            "https://mooc1.chaoxing.com/mooc2-ans/mycourse/stu",
+            "https://fakechaoxing.com/mooc2-ans/mycourse/stu",
             "https://evil.test/mooc2-ans/mycourse/stu",
             "http://mooc2-ans.chaoxing.com/mooc2-ans/mycourse/stu",
             "https://mooc2-ans.chaoxing.com:444/mooc2-ans/mycourse/stu",
@@ -957,7 +1089,7 @@ mod tests {
     #[tokio::test]
     async fn course_landing_https_redirect_reads_tokens_and_preserves_response_cookies() {
         use std::{io::{Read, Write}, net::TcpListener, thread};
-        let generated = rcgen::generate_simple_self_signed(vec!["mooc1.chaoxing.com".into(), "mooc2-ans.chaoxing.com".into()]).unwrap();
+        let generated = rcgen::generate_simple_self_signed(vec!["mooc1.chaoxing.com".into(), "mooc2-ans.chaoxing.com".into(), "new.chaoxing.com".into()]).unwrap();
         let certificate = reqwest::Certificate::from_der(generated.cert.der().as_ref()).unwrap();
         let key = rustls::pki_types::PrivatePkcs8KeyDer::from(generated.key_pair.serialize_der());
         let config = rustls::ServerConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
@@ -970,7 +1102,7 @@ mod tests {
         let server = thread::spawn(move || {
             let config = Arc::new(config);
             let mut requests = Vec::new();
-            for hop in 0..3 {
+            for hop in 0..4 {
                 let (socket, _) = listener.accept().unwrap();
                 socket.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
                 socket.set_write_timeout(Some(Duration::from_secs(5))).unwrap();
@@ -980,7 +1112,9 @@ mod tests {
                 while !request.ends_with(b"\r\n\r\n") { stream.read_exact(&mut byte).unwrap(); request.push(byte[0]); assert!(request.len() < 32768); }
                 requests.push(String::from_utf8(request).unwrap());
                 if hop == 0 {
-                    write!(stream, "HTTP/1.1 302 Found\r\nLocation: {landing}?courseid=1\r\nSet-Cookie: bridge=redirect-cookie; Domain=chaoxing.com; Path=/; Secure\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
+                    write!(stream, "HTTP/1.1 302 Found\r\nLocation: https://new.chaoxing.com/mooc2-ans/mycourse/stu\r\nSet-Cookie: bridge=redirect-cookie; Domain=chaoxing.com; Path=/; Secure\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
+                } else if hop == 1 {
+                    write!(stream, "HTTP/1.1 302 Found\r\nLocation: {landing}?courseid=1\r\nSet-Cookie: bridge=untrusted; Domain=chaoxing.com; Path=/; Secure\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
                 } else {
                     write!(stream, "HTTP/1.1 200 OK\r\nSet-Cookie: landing=page-cookie; Path=/mooc2-ans/mycourse; Secure\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
                 }
@@ -990,10 +1124,10 @@ mod tests {
         });
         let mut client = XxtClient::new(vec![]).unwrap();
         // 测试只改变 DNS 和连接路由；HTTPS 请求使用的主机名、Cookie 匹配、
-        // 证书校验和生产环境的精确重定向白名单均保持不变。
-        client.client = reqwest::Client::builder().no_proxy().add_root_certificate(certificate)
+        // 证书校验和生产环境的逐跳校验均保持不变。
+        client.client = read_transport(&client.jar).no_proxy().add_root_certificate(certificate)
             .resolve("mooc1.chaoxing.com", address).resolve("mooc2-ans.chaoxing.com", address)
-            .cookie_provider(cookie_jar(vec![]).unwrap()).redirect(reqwest::redirect::Policy::none())
+            .resolve("new.chaoxing.com", address)
             .timeout(Duration::from_secs(5)).build().unwrap();
         let page = client.get("https://mooc1.chaoxing.com/visit/stucoursemiddle", &[("courseid", "1")]).await.unwrap();
         assert_eq!(hidden(&page, "workEnc").as_deref(), Some("work&token"));
@@ -1003,12 +1137,14 @@ mod tests {
         let requests = server.join().unwrap();
         assert!(requests[0].starts_with("GET /visit/stucoursemiddle?courseid=1 HTTP/1.1\r\n"));
         assert!(!requests[0].to_ascii_lowercase().contains("\r\ncookie:"));
-        assert!(requests[1].starts_with("GET /mooc2-ans/mycourse/stu?courseid=1 HTTP/1.1\r\n"));
-        assert!(requests[1].to_ascii_lowercase().contains("\r\nhost: mooc2-ans.chaoxing.com\r\n"));
+        assert!(requests[1].to_ascii_lowercase().contains("\r\nhost: new.chaoxing.com\r\n"));
+        assert!(!requests[1].to_ascii_lowercase().contains("\r\ncookie:"));
+        assert!(requests[2].starts_with("GET /mooc2-ans/mycourse/stu?courseid=1 HTTP/1.1\r\n"));
+        assert!(requests[2].to_ascii_lowercase().contains("\r\nhost: mooc2-ans.chaoxing.com\r\n"));
         // 从测试服务收到的请求中提取 Cookie 头，供会话发送范围断言使用。
         let cookie_header = |request: &str| request.lines().find_map(|line| line.split_once(':').filter(|(name, _)| name.eq_ignore_ascii_case("cookie")).map(|(_, value)| value.trim().to_owned())).unwrap();
-        assert_eq!(cookie_header(&requests[1]), "bridge=redirect-cookie");
-        let cookies = cookie_header(&requests[2]);
+        assert_eq!(cookie_header(&requests[2]), "bridge=redirect-cookie");
+        let cookies = cookie_header(&requests[3]);
         assert!(cookies.split("; ").any(|cookie| cookie == "bridge=redirect-cookie"));
         assert!(cookies.split("; ").any(|cookie| cookie == "landing=page-cookie"));
     }
@@ -1119,6 +1255,7 @@ mod tests {
         let jar = cookie_jar(vec![cookie("mooc1.chaoxing.com"), cookie("notice.chaoxing.com")]).unwrap();
         assert!(jar.cookies(&b).is_some());
         assert!(cookie_jar(vec![cookie("chaoxing.com")]).is_err());
+        assert!(cookie_jar(vec![cookie("new.chaoxing.com")]).is_err());
         let client = XxtClient::from_jar(jar).unwrap();
         let snapshot = client.session_cookies().unwrap();
         let restored = cookie_jar(snapshot).unwrap();
@@ -1212,10 +1349,76 @@ mod batch_tests {
         let mut client = XxtClient::new(vec![]).unwrap();
         client.transport = Some(Mutex::new(replies)); client.transport_time = Some((None,chrono::DateTime::parse_from_rfc3339("2026-12-30T15:00:37Z").unwrap().to_utc())); client
     }
-    // 验证只用列表即可读取作业状态和时间，未知截止不补写且原文仍可查看。
+    #[test]
+    fn work_navigation_is_bound_to_the_list_entry() {
+        let scope = ReadScope::Work { id: "8", course: "1", class: "2" };
+        let entry = Url::parse("https://mooc1.chaoxing.com/mooc2/work/task?workId=8").unwrap();
+        assert!(scope.permits(&entry, 0, false));
+        assert!(!scope.permits(&entry, 0, true));
+        assert!(!scope.permits(&entry, 1, false));
+        let page = entry.join("/mooc-ans/mooc2/work/dowork?workId=8&courseId=1&classId=2").unwrap();
+        assert!(scope.permits(&page, 1, false));
+        assert!(!scope.permits(&page, 0, false));
+        assert!(!scope.permits(&page, 2, false));
+        assert!(!ReadScope::List.permits(&page, 1, false));
+        for target in ["?workId=7", "?workId=8&workid=9", "?workId=8&courseId=3", "?workId=8&classId=3",
+            "https://evil.test/mooc2/work/dowork?workId=8", "/exam-ans/exam/test/examcode/examlist?workId=8",
+            "/mooc2/work/submit?workId=8", "http://mooc1.chaoxing.com/mooc2/work/dowork?workId=8"] {
+            assert!(!scope.permits(&page.join(target).unwrap(), 1, false), "{target}");
+        }
+    }
+
     #[tokio::test]
-    async fn assignment_snapshot_uses_list_only_and_keeps_unknown_time_raw() {
+    async fn assignment_page_replaces_estimate_without_exposing_content() {
         let client = work_client(WORK_LIST, true);
+        let html = r#"<div class="detailsHead"><div class="infoHead"><p>作答时间:<em>12-28 10:03</em>至<em>12-31 07:03</em></p></div></div><input id="workId" value="8"><p>private-question</p>"#;
+        client.transport.as_ref().unwrap().lock().await.push_back(("/mooc2/work/task".into(), html.into()));
+        let snapshot = client.snapshot(&["assignments".into()], None).await.unwrap();
+        let record = &snapshot.records[1];
+        assert_eq!(record.start.as_deref(), Some("2026-12-28T10:03:00+08:00"));
+        assert_eq!(record.due.as_deref(), Some("2026-12-31T07:03:00+08:00"));
+        assert!(record.date.is_none() && record.due_estimate.is_none());
+        let saved = serde_json::to_string(&snapshot).unwrap();
+        assert!(!saved.contains("private") && !saved.contains("/work/task") && !saved.contains("预计截止"));
+        assert!(client.transport.as_ref().unwrap().lock().await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn assignment_pages_are_read_in_order_and_reject_mismatched_ids() {
+        let list = WORK_LIST.replace("待批阅", "待提交").replace("已截止", "剩余1天");
+        for second in ["8", "9"] {
+            let client = work_client(&list, true);
+            for (path, id) in [("/mooc-ans/mooc2/work/task", "7"), ("/mooc2/work/task", second)] {
+                let html = format!(r#"<input id="workId" value="{id}"><div class="detailsHead"><div class="infoHead"><p>作答时间:12-28 10:03至12-31 07:0{id}</p></div></div>"#);
+                client.transport.as_ref().unwrap().lock().await.push_back((path.into(), html));
+            }
+            let result = client.snapshot(&["assignments".into()], None).await;
+            if second == "9" {
+                assert!(result.err().unwrap().contains("编号不一致"));
+            } else {
+                let records = result.unwrap().records;
+                assert_eq!(records[0].due.as_deref(), Some("2026-12-31T07:07:00+08:00"));
+                assert_eq!(records[1].due.as_deref(), Some("2026-12-31T07:08:00+08:00"));
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn assignment_scope_skips_closed_submitted_unknown_and_zero_time() {
+        for (status, time) in [("待批阅","剩余8小时"), ("未交","已截止"), ("未知","剩余8小时"),
+            ("未交","剩余0秒"), ("未提交","未知"), ("已截止（未交）","剩余8小时"),
+            ("未交","截止时间：2026-12-29 13:00")] {
+            let list = WORK_LIST.replace("未交", status).replace("剩余8小时", time);
+            let snapshot = work_client(&list, true).snapshot(&["assignments".into()], None).await.unwrap();
+            assert_eq!(snapshot.records[1].source_completed, submission_status(status));
+        }
+    }
+
+    // 作答时间无法确认时保留列表估算及原文。
+    #[tokio::test]
+    async fn assignment_snapshot_keeps_unknown_time_raw() {
+        let client = work_client(WORK_LIST, true);
+        client.transport.as_ref().unwrap().lock().await.push_back(("/mooc2/work/task".into(), "<div class=\"detailsHead\"></div>".into()));
         let snapshot = client.snapshot(&["assignments".into()],None).await.unwrap();
         assert_eq!(snapshot.records.len(), 2);
         let first = &snapshot.records[0]; let second = &snapshot.records[1];
@@ -1243,6 +1446,9 @@ mod batch_tests {
         ] {
             let list=WORK_LIST.replace("剩余8小时",raw);
             let mut client=work_client(&list,true);
+            if raw != "剩余0秒" {
+                client.transport.as_ref().unwrap().lock().await.push_back(("/mooc2/work/task".into(), "<div class=\"detailsHead\"></div>".into()));
+            }
             client.transport_time=Some((Some("Wed, 30 Dec 2026 15:00:37 GMT".into()),chrono::DateTime::parse_from_rfc3339("2020-01-01T00:00:00Z").unwrap().to_utc()));
             let snapshot=client.snapshot(&["assignments".into()],None).await.unwrap();
             let record=&snapshot.records[1];
@@ -1259,6 +1465,7 @@ mod batch_tests {
         }
         for date in [None,Some("invalid HTTP date".into())] {
             let mut client=work_client(&WORK_LIST.replace("剩余8小时","剩余49小时50分钟"),true);
+            client.transport.as_ref().unwrap().lock().await.push_back(("/mooc2/work/task".into(), "<div class=\"detailsHead\"></div>".into()));
             client.transport_time=Some((date,chrono::DateTime::parse_from_rfc3339("2026-12-30T15:00:37Z").unwrap().to_utc()));
             let snapshot=client.snapshot(&["assignments".into()],None).await.unwrap();
             let record=&snapshot.records[1];
@@ -1271,6 +1478,7 @@ mod batch_tests {
     async fn assignment_list_explicit_year_deadline_survives_snapshot() {
         let list = WORK_LIST.replace("剩余8小时", "作答时间：2026-11-01 08:00 至 2026-12-01 18:30 剩余49小时50分钟");
         let snapshot = work_client(&list, true).snapshot(&["assignments".into()],None).await.unwrap();
+        assert_eq!(snapshot.records[1].start.as_deref(), Some("2026-11-01T08:00:00+08:00"));
         assert_eq!(snapshot.records[1].due.as_deref(), Some("2026-12-01T18:30:00+08:00"));
         assert!(snapshot.records[1].due_estimate.is_none());
         assert_eq!(deadline("截止时间：2026-12-02 19:20").as_deref(), Some("2026-12-02T19:20:00+08:00"));
@@ -1287,15 +1495,23 @@ mod batch_tests {
     // 验证旧检查点可从读到一半的课程继续且不重复，同时拒绝身份索引变化或重复记录。
     #[tokio::test]
     async fn assignment_old_partial_course_cursor_resumes_without_duplicates() {
-        let initial = work_client(WORK_LIST, true).snapshot(&["assignments".into()],None).await.unwrap();
+        let first = work_client(WORK_LIST, true);
+        first.transport.as_ref().unwrap().lock().await.push_back(("/mooc2/work/task".into(), "<div class=\"detailsHead\"></div>".into()));
+        let initial = first.snapshot(&["assignments".into()],None).await.unwrap();
         let mut cursor = XxtFetchCursor::new(vec!["assignments".into()]).unwrap();
         cursor.account_key = Some("123".into()); cursor.stage = 1;
         cursor.courses = vec![("1".into(),"2".into(),"3".into(),"课程".into())];
         cursor.work_ids = Some(vec!["7".into(),"8".into()]); cursor.work_index = 1;
         cursor.push(initial.records[0].clone()).unwrap();
         let client = work_client(WORK_LIST, false);
+        client.transport.as_ref().unwrap().lock().await.push_back(("/mooc2/work/task".into(), r#"<div class="detailsHead"><div class="infoHead"><p>作答时间:12-28 10:03至12-31 07:03</p></div></div>"#.into()));
         match client.read_batch(cursor.clone(),Duration::from_secs(60),None).await.unwrap() {
-            XxtBatch::Complete(snapshot) => { assert_eq!(snapshot.records.len(), 2); assert_eq!(snapshot.records[0].id,"1:2:7"); assert_eq!(snapshot.records[1].id,"1:2:8"); }
+            XxtBatch::Complete(snapshot) => {
+                assert_eq!(snapshot.records.len(), 2);
+                assert_eq!(snapshot.records[0].id,"1:2:7");
+                assert_eq!(snapshot.records[1].id,"1:2:8");
+                assert_eq!(snapshot.records[1].due.as_deref(), Some("2026-12-31T07:03:00+08:00"));
+            }
             _ => panic!("one bounded course should complete without another checkpoint"),
         }
         assert!(client.transport.as_ref().unwrap().lock().await.is_empty());
@@ -1341,6 +1557,12 @@ mod batch_tests {
         assert_eq!(snapshot.records.len(),1); assert_eq!(snapshot.records[0].id,"10:20:30");
         assert!(client.transport.as_ref().unwrap().lock().await.is_empty());
     }
+    fn progress_work_client(courses: bool) -> XxtClient {
+        let mut client = work_client(WORK_LIST, courses);
+        client.transport.as_mut().unwrap().get_mut().push_back(("/mooc2/work/task".into(),
+            r#"<div class="detailsHead"><div class="infoHead"><p>作答时间:12-28 10:03至12-31 07:03</p></div></div><p>private</p>"#.into()));
+        client
+    }
     // 创建用于测试的进度观察者，并返回按发送顺序收集的消息列表。
     fn observe() -> (crate::xxt_progress::Observer,Arc<std::sync::Mutex<Vec<crate::xxt_progress::XxtReadProgress>>>) {
         let messages=Arc::new(std::sync::Mutex::new(Vec::new()));let output=messages.clone();
@@ -1350,7 +1572,7 @@ mod batch_tests {
     #[tokio::test]
     async fn progress_reports_selected_phases_and_completed_course_counts() {
         let (observer,messages)=observe();
-        work_client(WORK_LIST,true).snapshot(&["assignments".into()],Some(&observer)).await.unwrap();
+        progress_work_client(true).snapshot(&["assignments".into()],Some(&observer)).await.unwrap();
         let messages=messages.lock().unwrap();
         assert_eq!(messages.iter().map(|p|p.stage).collect::<Vec<_>>(),vec!["authenticating","courses","courses","assignments","assignments","assignments","assignments"]);
         assert!(messages.windows(2).all(|pair|pair[1].sequence==pair[0].sequence+1));
@@ -1371,9 +1593,9 @@ mod batch_tests {
     // 验证从作业检查点恢复时继承已读取的数量，不会重复计数。
     #[tokio::test]
     async fn progress_resumed_assignment_counts_do_not_duplicate_previously_read_items() {
-        let initial=work_client(WORK_LIST,true).snapshot(&["assignments".into()],None).await.unwrap();
+        let initial=progress_work_client(true).snapshot(&["assignments".into()],None).await.unwrap();
         let mut cursor=XxtFetchCursor::new(vec!["assignments".into()]).unwrap();cursor.stage=1;cursor.account_key=Some("123".into());cursor.courses=vec![("1".into(),"2".into(),"3".into(),"课程".into())];cursor.work_ids=Some(vec!["7".into(),"8".into()]);cursor.work_index=1;cursor.push(initial.records[0].clone()).unwrap();
-        let (observer,messages)=observe();work_client(WORK_LIST,false).read_batch(cursor,Duration::from_secs(60),Some(&observer)).await.unwrap();let messages=messages.lock().unwrap();assert_eq!((messages[0].assignments_read,messages[0].courses_read),(1,0));let last=messages.last().unwrap();assert_eq!((last.assignments_read,last.courses_read,last.courses_total),(2,1,Some(1)));
+        let (observer,messages)=observe();progress_work_client(false).read_batch(cursor,Duration::from_secs(60),Some(&observer)).await.unwrap();let messages=messages.lock().unwrap();assert_eq!((messages[0].assignments_read,messages[0].courses_read),(1,0));let last=messages.last().unwrap();assert_eq!((last.assignments_read,last.courses_read,last.courses_total),(2,1,Some(1)));
     }
     // 验证没有课程或仅读考试时，进度不会虚增课程或作业阶段。
     #[tokio::test]

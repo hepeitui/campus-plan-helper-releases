@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // 提醒全链路回归：使用固定时间和临时数据库验证阈值计算、认领、系统投递与恢复。
 // 覆盖来源完成、日程修改、删除和冲突取消旧回调，以及权限关闭时的持久化去重。
-use campus_planner_lib::{local_store::{Identity,LocalStore},model::{Command,EntityKind,ImportDraft}};
+use personal_campus_daily_helper::{local_store::{Identity,LocalStore},model::{Command,EntityKind,ImportDraft}};
 use chrono::{DateTime,Utc};
 use serde_json::json;
 use uuid::Uuid;
@@ -98,7 +98,7 @@ fn schedule_now()->DateTime<Utc> {DateTime::parse_from_rfc3339("2026-12-01T13:50
 // 验证自动化设置更新只读取给出的字段，并拒绝未知选项。
 #[test]
 fn automation_patch_is_partial_and_rejects_unknown_fields() {
-    use campus_planner_lib::local_store::reminders::XxtAutomationPatch;
+    use personal_campus_daily_helper::local_store::reminders::XxtAutomationPatch;
     let patch: XxtAutomationPatch=serde_json::from_value(json!({"systemNotificationsEnabled":false})).unwrap();
     assert_eq!(patch.system_notifications_enabled,Some(false));
     assert_eq!(patch.background_enabled,None);assert_eq!(patch.exact_reminders_enabled,None);
@@ -129,7 +129,7 @@ async fn schedule_start_survives_restart_and_end_edits_without_reposting() {
 // 验证日程改时间或规则、删除、已有冲突或记录包覆盖后，旧提醒回调无法认领任务。
 #[tokio::test]
 async fn schedule_changes_deletion_conflicts_and_package_replacement_invalidate_old_callbacks() {
-    use campus_planner_lib::sync::snapshot::SyncSnapshot;
+    use personal_campus_daily_helper::sync::snapshot::SyncSnapshot;
     for change in ["start","rules","delete","conflict","replace-delete"] {
         let root=tempfile::tempdir().unwrap();let id=Uuid::new_v4().to_string();
         let store=LocalStore::open(root.path(),&id,identity()).await.unwrap();
@@ -167,36 +167,36 @@ async fn schedule_changes_deletion_conflicts_and_package_replacement_invalidate_
 
 #[derive(Default)]
 struct MemoryStorage(std::sync::Mutex<std::collections::HashMap<Uuid,Identity>>);
-impl campus_planner_lib::native_storage::NativeStorage for MemoryStorage {
+impl personal_campus_daily_helper::native_storage::NativeStorage for MemoryStorage {
     // 按工作区 UUID 复用测试身份，只在明确允许时补建缺失身份。
-    fn identity(&self,_:&std::path::Path,id:Uuid,create:bool,_:bool)->Result<Identity,campus_planner_lib::native_storage::StorageError> {
+    fn identity(&self,_:&std::path::Path,id:Uuid,create:bool,_:bool)->Result<Identity,personal_campus_daily_helper::native_storage::StorageError> {
         let mut identities=self.0.lock().unwrap();
         if let Some(value)=identities.get(&id) {return Ok(value.clone())}
-        if !create {return Err(campus_planner_lib::native_storage::StorageError("IDENTITY_MISSING"))}
+        if !create {return Err(personal_campus_daily_helper::native_storage::StorageError("IDENTITY_MISSING"))}
         let value=identity();identities.insert(id,value.clone());Ok(value)
     }
     // 此测试后端只保存设备身份，凭据查询始终返回不存在。
-    fn load(&self,_:&std::path::Path,_:&str)->Result<Option<Vec<u8>>,campus_planner_lib::native_storage::StorageError> {Ok(None)}
+    fn load(&self,_:&std::path::Path,_:&str)->Result<Option<Vec<u8>>,personal_campus_daily_helper::native_storage::StorageError> {Ok(None)}
     // 接受测试中的凭据写入调用，但不保留任何凭据。
-    fn store(&self,_:&std::path::Path,_:&str,_:&[u8])->Result<(),campus_planner_lib::native_storage::StorageError> {Ok(())}
+    fn store(&self,_:&std::path::Path,_:&str,_:&[u8])->Result<(),personal_campus_daily_helper::native_storage::StorageError> {Ok(())}
     // 此后端没有持久化凭据，删除调用无需改变状态。
-    fn remove(&self,_:&std::path::Path,_:&str)->Result<(),campus_planner_lib::native_storage::StorageError> {Ok(())}
+    fn remove(&self,_:&std::path::Path,_:&str)->Result<(),personal_campus_daily_helper::native_storage::StorageError> {Ok(())}
 }
 #[derive(Default)]
 struct RecordingPlatform {
     schedules:std::sync::Mutex<Vec<(String,Option<DateTime<Utc>>,bool)>>,
-    submissions:std::sync::Mutex<Vec<campus_planner_lib::reminders::ReminderNotification>>,
-    outcomes:std::sync::Mutex<std::collections::VecDeque<Result<campus_planner_lib::reminders::NotificationDelivery,String>>>,
+    submissions:std::sync::Mutex<Vec<personal_campus_daily_helper::reminders::ReminderNotification>>,
+    outcomes:std::sync::Mutex<std::collections::VecDeque<Result<personal_campus_daily_helper::reminders::NotificationDelivery,String>>>,
 }
-impl campus_planner_lib::reminders::ReminderPlatform for RecordingPlatform {
+impl personal_campus_daily_helper::reminders::ReminderPlatform for RecordingPlatform {
     // 记录提交的通知并返回预设投递结果，没有预设时视为提交成功。
-    fn submit(&self,n:campus_planner_lib::reminders::ReminderNotification)->campus_planner_lib::reminders::PlatformFuture<'_,campus_planner_lib::reminders::NotificationDelivery> {
+    fn submit(&self,n:personal_campus_daily_helper::reminders::ReminderNotification)->personal_campus_daily_helper::reminders::PlatformFuture<'_,personal_campus_daily_helper::reminders::NotificationDelivery> {
         self.submissions.lock().unwrap().push(n);
-        let result=self.outcomes.lock().unwrap().pop_front().unwrap_or(Ok(campus_planner_lib::reminders::NotificationDelivery::Submitted));
+        let result=self.outcomes.lock().unwrap().pop_front().unwrap_or(Ok(personal_campus_daily_helper::reminders::NotificationDelivery::Submitted));
         Box::pin(async move {result})
     }
     // 记录原生层收到的下次唤醒时间及精确提醒标志，不实际安排系统唤醒。
-    fn schedule<'a>(&'a self,id:&'a str,next:Option<DateTime<Utc>>,exact:bool)->campus_planner_lib::reminders::PlatformFuture<'a,()> {
+    fn schedule<'a>(&'a self,id:&'a str,next:Option<DateTime<Utc>>,exact:bool)->personal_campus_daily_helper::reminders::PlatformFuture<'a,()> {
         self.schedules.lock().unwrap().push((id.into(),next,exact));Box::pin(async {Ok(())})
     }
 }
@@ -204,7 +204,7 @@ impl campus_planner_lib::reminders::ReminderPlatform for RecordingPlatform {
 // 验证独立日程不依赖学习通或后台授权，只凭通知设置即可安排和投递。
 #[tokio::test]
 async fn native_runtime_schedules_and_submits_without_source_or_background_authorization() {
-    use campus_planner_lib::{reminders::ReminderRuntime,workspace_runtime::WorkspaceRuntime,local_store::reminders::XxtAutomationSettings};
+    use personal_campus_daily_helper::{reminders::ReminderRuntime,workspace_runtime::WorkspaceRuntime,local_store::reminders::XxtAutomationSettings};
     use std::sync::Arc;
     let root=tempfile::tempdir().unwrap();let workspace=WorkspaceRuntime::get_or_open(root.path().into(),Arc::new(MemoryStorage::default()),true).await.unwrap();
     let id=workspace.current().await.unwrap().workspace_id;let store=workspace.expected(&id).await.unwrap();
@@ -223,7 +223,7 @@ async fn native_runtime_schedules_and_submits_without_source_or_background_autho
 // 验证跨过提醒时点或到达日程开始后会跳过相应提醒，投递受阻或失败重试也不重复产生消息。
 #[tokio::test]
 async fn schedule_threshold_jumping_expiry_and_platform_failure_keep_persistent_dedup() {
-    use campus_planner_lib::{reminders::{ReminderRuntime,NotificationDelivery},workspace_runtime::WorkspaceRuntime,local_store::reminders::XxtAutomationSettings};
+    use personal_campus_daily_helper::{reminders::{ReminderRuntime,NotificationDelivery},workspace_runtime::WorkspaceRuntime,local_store::reminders::XxtAutomationSettings};
     use std::sync::Arc;
     for blocked in [false,true] {
         let root=tempfile::tempdir().unwrap();let workspace=WorkspaceRuntime::get_or_open(root.path().into(),Arc::new(MemoryStorage::default()),true).await.unwrap();

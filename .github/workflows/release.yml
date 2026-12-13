@@ -101,7 +101,7 @@ jobs:
           releaseName: '学程 ${{ github.ref_name }}'
           releaseDraft: true
           prerelease: false
-          releaseBody: 前端优化
+          releaseBody: ${{ github.event.head_commit.message }}
           generateReleaseNotes: false
           uploadUpdaterJson: true
           uploadUpdaterSignatures: true

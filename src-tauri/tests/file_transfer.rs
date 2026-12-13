@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // 离线记录包覆盖回归：在临时 SQLite 与合成凭据后端上执行导出、解析和完整替换。
 // 验证遗漏删除、学习通过滤、身份保留、过期预览、失败回滚及日程提醒更新边界。
-use campus_planner_lib::{backup::{format::{self,TransferCredentials},restore},local_store::{Identity,LocalStore},model::{Command,EntityKind},native_storage::{NativeStorage,SecureVault,StorageError},sync::snapshot::SyncSnapshot};
+use personal_campus_daily_helper::{backup::{format::{self,TransferCredentials},restore},local_store::{Identity,LocalStore},model::{Command,EntityKind},native_storage::{NativeStorage,SecureVault,StorageError},sync::snapshot::SyncSnapshot};
 use serde_json::json;
 use std::{collections::HashMap,path::Path,sync::{Arc,Mutex,atomic::{AtomicBool,AtomicUsize,Ordering}}};
 use uuid::Uuid;
@@ -24,7 +24,7 @@ fn task(status:&str)->Command{Command{id:"task".into(),kind:EntityKind::Task,del
 // 提供仅供旧记录包兼容测试使用的合成账号凭据。
 fn credentials()->TransferCredentials{TransferCredentials{username:"synthetic-user".into(),password:"synthetic-password-only".into()}}
 // 将当前工作区的快照编码成可用于覆盖导入的离线记录包。
-fn package(workspace:&campus_planner_lib::model::Workspace)->Vec<u8>{format::encode_transfer(&SyncSnapshot::from_workspace(workspace).unwrap()).unwrap()}
+fn package(workspace:&personal_campus_daily_helper::model::Workspace)->Vec<u8>{format::encode_transfer(&SyncSnapshot::from_workspace(workspace).unwrap()).unwrap()}
 // 验证旧包里的凭据不会随记录恢复，预览过期时也不会覆盖之后的编辑。
 #[tokio::test]
 async fn legacy_credentials_are_discarded_and_stale_replacement_preserves_state(){

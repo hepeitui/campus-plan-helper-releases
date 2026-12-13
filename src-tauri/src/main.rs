@@ -4,5 +4,5 @@
 
 // 从桌面进程进入库的跨平台启动流程。
 fn main() {
-    campus_planner_lib::run();
+    personal_campus_daily_helper::run();
 }
